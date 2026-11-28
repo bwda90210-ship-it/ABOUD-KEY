@@ -15,19 +15,34 @@ import android.widget.Toast
 import android.app.AlertDialog
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.content.Intent
 
 class AboudKeyboardService : InputMethodService() {
 
     private var isArabic = true
     private var isNumbers = false
-    private var soundEnabled = true
-    private var vibrationEnabled = true
+    private var isShift = false
 
     private val gold = Color.rgb(220, 180, 65)
     private val keyboardBackground = Color.rgb(12, 12, 15)
     private val keyColor = Color.rgb(34, 34, 40)
 
     private var tone: ToneGenerator? = null
+
+    private val emojis = listOf(
+        "😀","😂","🥰","😍","😎","😭","😊","😉",
+        "❤️","💔","💕","💖","🔥","✨","🌹","👑",
+        "👍","👏","🙏","🤝","💪","🎉","⭐","💯",
+        "😴","🤔","😢","😡","🤣","🥳","💙","🖤"
+    )
+
+    private val flags = listOf(
+        "🇸🇾","🇵🇸","🇧🇬","🇸🇦","🇦🇪","🇪🇬",
+        "🇯🇴","🇱🇧","🇮🇶","🇰🇼","🇶🇦","🇴🇲",
+        "🇧🇭","🇲🇦","🇩🇿","🇹🇳","🇹🇷","🇮🇶",
+        "🇫🇷","🇩🇪","🇬🇧","🇺🇸","🇨🇦","🇷🇺",
+        "🇮🇹","🇪🇸","🇧🇷","🇯🇵","🇨🇳","🇮🇳"
+    )
 
     override fun onCreate() {
         super.onCreate()
@@ -39,6 +54,7 @@ class AboudKeyboardService : InputMethodService() {
     }
 
     private fun createKeyboard(): View {
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(5), dp(7), dp(5), dp(7))
@@ -51,30 +67,36 @@ class AboudKeyboardService : InputMethodService() {
             gravity = Gravity.CENTER
         }
 
-        listOf("😀", "🇸🇾", "🇵🇸", "🇧🇬", "🎙️", "🖼️", "📁").forEach {
-            toolbar.addView(
-                makeButton(it, 15f),
-                LinearLayout.LayoutParams(0, dp(42), 1f)
-            )
-        }
+        addTool(toolbar, "😀") { showEmojiPanel() }
+        addTool(toolbar, "🌍") { showFlagsPanel() }
+        addTool(toolbar, "🎙") { mediaMessage("الإدخال الصوتي يحتاج إلى تكامل إضافي") }
+        addTool(toolbar, "🖼") { mediaMessage("اختيار الصور يحتاج إلى تكامل مع التطبيق المضيف") }
+        addTool(toolbar, "🎬") { mediaMessage("إرفاق الفيديو يحتاج إلى تكامل مع التطبيق المضيف") }
+        addTool(toolbar, "📁") { mediaMessage("إرفاق الملفات يحتاج إلى تكامل مع التطبيق المضيف") }
+        addTool(toolbar, "⚙") { openSettings() }
 
         root.addView(toolbar)
 
-        // الرموز
+        // الرموز السريعة
         addRow(root, listOf("★", "♡", "✓", "→", "←", "∞", "♛"))
 
         if (isNumbers) {
+
             addRow(root, listOf("1","2","3","4","5","6","7","8","9","0"))
             addRow(root, listOf("@","#","$","%","&","-","+","(",")"))
             addRow(root, listOf("*","\"","'",";",":","!","?","⌫"))
+
         } else if (isArabic) {
+
             addRow(root, listOf("ض","ص","ث","ق","ف","غ","ع","ه","خ","ح","ج"))
             addRow(root, listOf("ش","س","ي","ب","ل","ا","ت","ن","م","ك"))
             addRow(root, listOf("ئ","ء","ؤ","ر","لا","ى","ة","و","ز","ظ"))
+
         } else {
+
             addRow(root, listOf("q","w","e","r","t","y","u","i","o","p"))
             addRow(root, listOf("a","s","d","f","g","h","j","k","l"))
-            addRow(root, listOf("⇧","z","x","c","v","b","n","m","⌫"))
+            addRow(root, listOf("SHIFT","z","x","c","v","b","n","m","⌫"))
         }
 
         // الصف السفلي
@@ -83,7 +105,10 @@ class AboudKeyboardService : InputMethodService() {
             gravity = Gravity.CENTER
         }
 
-        listOf("🌐", "?123", ",", "مسافة", ".", "↵").forEach { key ->
+        val bottomKeys = listOf("🌐", "?123", ",", "مسافة", ".", "↵")
+
+        bottomKeys.forEach { key ->
+
             val weight = if (key == "مسافة") 3f else 1f
             val button = makeButton(key, 14f)
 
@@ -101,16 +126,40 @@ class AboudKeyboardService : InputMethodService() {
         }
 
         root.addView(bottom)
+
         return root
     }
 
+    private fun addTool(
+        row: LinearLayout,
+        label: String,
+        action: () -> Unit
+    ) {
+
+        val button = makeButton(label, 17f)
+
+        row.addView(
+            button,
+            LinearLayout.LayoutParams(0, dp(43), 1f).apply {
+                setMargins(dp(1), dp(2), dp(1), dp(2))
+            }
+        )
+
+        button.setOnClickListener {
+            tap(button)
+            action()
+        }
+    }
+
     private fun addRow(root: LinearLayout, keys: List<String>) {
+
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
 
         keys.forEach { key ->
+
             val button = makeButton(key, 17f)
 
             row.addView(
@@ -135,9 +184,10 @@ class AboudKeyboardService : InputMethodService() {
         root.addView(row)
     }
 
-    // إنشاء المفتاح وإصلاح تعارض background
     private fun makeButton(text: String, size: Float): Button {
+
         return Button(this).apply {
+
             this.text = text
             textSize = size
             setTextColor(gold)
@@ -156,11 +206,14 @@ class AboudKeyboardService : InputMethodService() {
     }
 
     private fun tap(view: View) {
-        if (soundEnabled) {
+
+        val prefs = getSharedPreferences("aboud_settings", MODE_PRIVATE)
+
+        if (prefs.getBoolean("sound", true)) {
             tone?.startTone(ToneGenerator.TONE_PROP_BEEP, 30)
         }
 
-        if (vibrationEnabled) {
+        if (prefs.getBoolean("vibration", true)) {
             view.performHapticFeedback(
                 HapticFeedbackConstants.KEYBOARD_TAP
             )
@@ -168,13 +221,16 @@ class AboudKeyboardService : InputMethodService() {
     }
 
     private fun handleKey(key: String) {
+
         val connection: InputConnection =
             currentInputConnection ?: return
 
         when (key) {
+
             "🌐" -> {
                 isArabic = !isArabic
                 isNumbers = false
+                isShift = false
                 setInputView(createKeyboard())
             }
 
@@ -184,40 +240,57 @@ class AboudKeyboardService : InputMethodService() {
             }
 
             "مسافة" -> connection.commitText(" ", 1)
+
             "⌫" -> connection.deleteSurroundingText(1, 0)
+
             "↵" -> connection.commitText("\n", 1)
-            "⇧" -> Toast.makeText(
-                this,
-                "وضع الأحرف الكبيرة",
-                Toast.LENGTH_SHORT
-            ).show()
+
+            "SHIFT" -> {
+                isShift = !isShift
+                setInputView(createKeyboard())
+            }
 
             "," -> connection.commitText(",", 1)
+
             "." -> connection.commitText(".", 1)
 
-            else -> connection.commitText(key, 1)
+            else -> {
+                val output = if (isShift && !isArabic) {
+                    key.uppercase()
+                } else {
+                    key
+                }
+
+                connection.commitText(output, 1)
+            }
         }
     }
 
     private fun showAlternatives(key: String) {
+
         val alternatives = when (key) {
+
             "ا" -> listOf("أ", "إ", "آ", "ٱ")
             "ي" -> listOf("ى", "ئ", "ي")
             "ه" -> listOf("ة", "ه")
             "و" -> listOf("ؤ", "و")
             "ض" -> listOf("ض", "ظ")
             "س" -> listOf("س", "ش")
+            "ت" -> listOf("ة", "ت")
+            "ن" -> listOf("ن", "ں")
             "a" -> listOf("á", "à", "â", "ä")
             "e" -> listOf("é", "è", "ê", "ë")
             "i" -> listOf("í", "ì", "î", "ï")
             "o" -> listOf("ó", "ò", "ô", "ö")
             "u" -> listOf("ú", "ù", "û", "ü")
+
             else -> listOf(key)
         }
 
         AlertDialog.Builder(this)
             .setTitle("اختر الرمز")
             .setItems(alternatives.toTypedArray()) { _, which ->
+
                 currentInputConnection?.commitText(
                     alternatives[which], 1
                 )
@@ -225,13 +298,54 @@ class AboudKeyboardService : InputMethodService() {
             .show()
     }
 
+    private fun showEmojiPanel() {
+
+        AlertDialog.Builder(this)
+            .setTitle("إيموجي ABOUD KEY")
+            .setItems(emojis.toTypedArray()) { _, which ->
+
+                currentInputConnection?.commitText(
+                    emojis[which], 1
+                )
+            }
+            .show()
+    }
+
+    private fun showFlagsPanel() {
+
+        AlertDialog.Builder(this)
+            .setTitle("أعلام الدول")
+            .setItems(flags.toTypedArray()) { _, which ->
+
+                currentInputConnection?.commitText(
+                    flags[which], 1
+                )
+            }
+            .show()
+    }
+
+    private fun openSettings() {
+
+        val intent = Intent(this, MainActivity::class.java)
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(intent)
+    }
+
+    private fun mediaMessage(message: String) {
+
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+
     private fun dp(value: Int): Int {
+
         return (value * resources.displayMetrics.density).toInt()
     }
 
     override fun onDestroy() {
+
         tone?.release()
         tone = null
+
         super.onDestroy()
     }
 }
