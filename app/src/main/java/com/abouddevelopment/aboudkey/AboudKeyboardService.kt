@@ -10,16 +10,20 @@ import android.media.ToneGenerator
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.InputConnection
+import android.view.KeyEvent
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import android.widget.EditText
+import android.app.AlertDialog
 
 class AboudKeyboardService : InputMethodService() {
 
     private var isArabic = true
     private var mode = 0
+    private var emojiCategory = 0
     private var keyHeight = 48
     private var keySize = 21
     private var soundOn = true
@@ -49,6 +53,104 @@ class AboudKeyboardService : InputMethodService() {
         "ض" to listOf("ظ"),
         "ن" to listOf("ں")
     )
+
+    private val emojiCategories = listOf(
+        "😀", "❤️", "🐻", "🍎",
+        "⚽", "🚗", "💡", "🏳️"
+    )
+
+    private val emojiGroups = listOf(
+        listOf(
+            "😀","😃","😄","😁","😆","😅","😂","🤣",
+            "😊","😇","🙂","🙃","😉","😍","🥰","😘",
+            "😎","🤓","🤔","🤗","😴","😭","😡","🥳"
+        ),
+        listOf(
+            "❤️","🧡","💛","💚","💙","💜","🖤","🤍",
+            "🤎","💕","💞","💓","💗","💖","💘","💝",
+            "💟","❣️","💔","❤️‍🔥","💌","💋","💐","🌹"
+        ),
+        listOf(
+            "🐶","🐱","🐭","🐹","🐰","🦊","🐻","🐼",
+            "🐨","🐯","🦁","🐮","🐷","🐸","🐵","🐔",
+            "🐧","🐦","🦋","🐢","🐬","🦄","🐝","🦉"
+        ),
+        listOf(
+            "🍎","🍏","🍊","🍋","🍉","🍇","🍓","🍒",
+            "🍑","🥭","🍍","🥥","🥝","🍅","🥑","🥕",
+            "🌽","🍔","🍕","🍟","🌭","🍿","🍩","🎂"
+        ),
+        listOf(
+            "⚽","🏀","🏈","⚾","🎾","🏐","🏓","🏸",
+            "🥊","🥋","🎯","🎮","🎲","🎳","🏆","🥇",
+            "🚴","🏃","🏊","⛷️","🎣","🏹","🛹","🎿"
+        ),
+        listOf(
+            "🚗","🚕","🚙","🚌","🚎","🏎️","🚓","🚑",
+            "🚒","🚚","🚜","🏍️","🚲","✈️","🚀","🚁",
+            "🚢","⛵","🚂","🚆","🚇","🚉","🛵","🚤"
+        ),
+        listOf(
+            "💡","🔥","✨","⭐","🌟","🌙","☀️","🌈",
+            "☁️","⛈️","❄️","🌊","🌸","🌺","🌻","🌷",
+            "🍀","🌳","🌴","🌵","🌍","🌎","🌏","⚡"
+        ),
+        listOf(
+            "🇸🇾","🇧🇬","🇸🇦","🇪🇬","🇮🇶","🇯🇴",
+            "🇱🇧","🇵🇸","🇹🇷","🇺🇸","🇬🇧","🇫🇷",
+            "🇩🇪","🇮🇹","🇪🇸","🇷🇺","🇺🇦","🇨🇦",
+            "🇦🇺","🇯🇵","🇨🇳","🇰🇷","🇮🇳","🇧🇷"
+        )
+    )
+
+    private val countries = listOf(
+        "🇸🇾 سوريا",
+        "🇧🇬 بلغاريا",
+        "🇸🇦 السعودية",
+        "🇪🇬 مصر",
+        "🇮🇶 العراق",
+        "🇯🇴 الأردن",
+        "🇱🇧 لبنان",
+        "🇵🇸 فلسطين",
+        "🇹🇷 تركيا",
+        "🇺🇸 أمريكا",
+        "🇬🇧 بريطانيا",
+        "🇫🇷 فرنسا",
+        "🇩🇪 ألمانيا",
+        "🇮🇹 إيطاليا",
+        "🇪🇸 إسبانيا",
+        "🇷🇺 روسيا",
+        "🇺🇦 أوكرانيا",
+        "🇨🇦 كندا",
+        "🇦🇺 أستراليا",
+        "🇯🇵 اليابان",
+        "🇨🇳 الصين",
+        "🇰🇷 كوريا",
+        "🇮🇳 الهند",
+        "🇧🇷 البرازيل",
+        "🇳🇱 هولندا",
+        "🇧🇪 بلجيكا",
+        "🇨🇭 سويسرا",
+        "🇸🇪 السويد",
+        "🇳🇴 النرويج",
+        "🇩🇰 الدنمارك",
+        "🇵🇱 بولندا",
+        "🇬🇷 اليونان",
+        "🇦🇪 الإمارات",
+        "🇰🇼 الكويت",
+        "🇶🇦 قطر",
+        "🇧🇭 البحرين",
+        "🇴🇲 عمان",
+        "🇲🇦 المغرب",
+        "🇩🇿 الجزائر",
+        "🇹🇳 تونس",
+        "🇾🇪 اليمن"
+    )
+
+    private fun getCustomStickers(): MutableSet<String> {
+        return prefs.getStringSet("custom_stickers", emptySet())
+            ?.toMutableSet() ?: mutableSetOf()
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -90,43 +192,37 @@ class AboudKeyboardService : InputMethodService() {
         playSound()
 
         currentInputConnection?.sendKeyEvent(
-            android.view.KeyEvent(
-                android.view.KeyEvent.ACTION_DOWN,
-                android.view.KeyEvent.KEYCODE_DEL
-            )
+            KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL)
         )
 
         currentInputConnection?.sendKeyEvent(
-            android.view.KeyEvent(
-                android.view.KeyEvent.ACTION_UP,
-                android.view.KeyEvent.KEYCODE_DEL
-            )
+            KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL)
         )
     }
 
     private fun pasteClipboard() {
         try {
             val clipboard =
-                getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                getSystemService(Context.CLIPBOARD_SERVICE)
+                    as android.content.ClipboardManager
 
             if (clipboard.hasPrimaryClip()) {
-                val clip = clipboard.primaryClip
-                val text = clip?.getItemAt(0)?.coerceToText(this)
+                val text = clipboard.primaryClip
+                    ?.getItemAt(0)
+                    ?.coerceToText(this)
 
                 if (text != null) {
                     commit(text.toString())
                 }
             } else {
                 Toast.makeText(
-                    this,
-                    "الحافظة فارغة",
+                    this, "الحافظة فارغة",
                     Toast.LENGTH_SHORT
                 ).show()
             }
         } catch (_: Exception) {
             Toast.makeText(
-                this,
-                "تعذر الوصول إلى الحافظة",
+                this, "تعذر الوصول إلى الحافظة",
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -178,9 +274,7 @@ class AboudKeyboardService : InputMethodService() {
         )
 
         val params = LinearLayout.LayoutParams(
-            0,
-            dp(keyHeight),
-            weight
+            0, dp(keyHeight), weight
         )
 
         params.setMargins(dp(2), dp(3), dp(2), dp(3))
@@ -214,8 +308,18 @@ class AboudKeyboardService : InputMethodService() {
                     refreshKeyboard()
                 }
 
+                "ABC" -> {
+                    mode = 0
+                    refreshKeyboard()
+                }
+
                 "☺" -> {
                     mode = if (mode == 2) 0 else 2
+                    refreshKeyboard()
+                }
+
+                "ملصقات" -> {
+                    mode = 4
                     refreshKeyboard()
                 }
 
@@ -270,7 +374,6 @@ class AboudKeyboardService : InputMethodService() {
         parent.addView(row)
     }
 
-    // شريط الأدوات: أربعة أزرار فقط
     private fun addToolbar(root: LinearLayout) {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -299,9 +402,7 @@ class AboudKeyboardService : InputMethodService() {
             button.background = background(dark, 10, gold)
 
             val params = LinearLayout.LayoutParams(
-                0,
-                dp(38),
-                1f
+                0, dp(38), 1f
             )
 
             params.setMargins(dp(3), 0, dp(3), 0)
@@ -327,10 +428,11 @@ class AboudKeyboardService : InputMethodService() {
             1 -> buildNumbers(root)
             2 -> buildEmoji(root)
             3 -> buildSymbols(root)
+            4 -> buildStickers(root)
+
             else -> {
                 buildLetters(root)
 
-                // شريط الرموز أسفل الحروف
                 addRow(
                     root,
                     listOf("★", "♡", "✓", "→", "←", "∞", "♛")
@@ -338,14 +440,8 @@ class AboudKeyboardService : InputMethodService() {
             }
         }
 
-        // الأدوات تأتي بعد الحروف والرموز
         addToolbar(root)
-
-        // شريط الأزرار المساعدة
         addBottomBar(root)
-
-        // المسافة في شريط مستقل، آخر عنصر بالأسفل
-        addSpaceBar(root)
 
         return root
     }
@@ -353,7 +449,6 @@ class AboudKeyboardService : InputMethodService() {
     private fun buildLetters(root: LinearLayout) {
         if (isArabic) {
 
-            // الصف الأول
             addRow(
                 root,
                 listOf(
@@ -362,7 +457,6 @@ class AboudKeyboardService : InputMethodService() {
                 )
             )
 
-            // الصف الثاني
             addRow(
                 root,
                 listOf(
@@ -371,7 +465,6 @@ class AboudKeyboardService : InputMethodService() {
                 )
             )
 
-            // الصف الثالث
             addRow(
                 root,
                 listOf(
@@ -384,17 +477,26 @@ class AboudKeyboardService : InputMethodService() {
 
             addRow(
                 root,
-                listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p")
+                listOf(
+                    "q", "w", "e", "r", "t",
+                    "y", "u", "i", "o", "p"
+                )
             )
 
             addRow(
                 root,
-                listOf("a", "s", "d", "f", "g", "h", "j", "k", "l")
+                listOf(
+                    "a", "s", "d", "f", "g",
+                    "h", "j", "k", "l"
+                )
             )
 
             addRow(
                 root,
-                listOf("z", "x", "c", "v", "b", "n", "m", "⌫")
+                listOf(
+                    "z", "x", "c", "v",
+                    "b", "n", "m", "⌫"
+                )
             )
         }
     }
@@ -402,56 +504,204 @@ class AboudKeyboardService : InputMethodService() {
     private fun buildNumbers(root: LinearLayout) {
         addRow(
             root,
-            listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+            listOf("1","2","3","4","5","6","7","8","9","0")
         )
 
         addRow(
             root,
-            listOf("@", "#", "$", "%", "&", "-", "+", "(", ")")
+            listOf("@","#","$","%","&","-","+","(",")")
         )
 
         addRow(
             root,
-            listOf("*", "\"", "'", ":", ";", "!", "؟", "⌫")
+            listOf("*","\"","'",":",";","!","؟","⌫")
         )
     }
 
     private fun buildEmoji(root: LinearLayout) {
-        addRow(
-            root,
-            listOf("😀", "😂", "🥰", "😍", "😎", "😭", "😊", "😉")
-        )
 
-        addRow(
-            root,
-            listOf("❤️", "💛", "💚", "💙", "💜", "🖤", "🤍", "💕")
-        )
+        val categoryRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
 
-        addRow(
-            root,
-            listOf("👍", "👏", "🙏", "🔥", "🌹", "✨", "👑", "🎉")
-        )
+        emojiCategories.forEachIndexed { index, category ->
+
+            val button = makeText(
+                category,
+                20,
+                if (emojiCategory == index) gold else white
+            )
+
+            button.background = background(
+                if (emojiCategory == index) dark else black,
+                7,
+                gold
+            )
+
+            val params = LinearLayout.LayoutParams(
+                0, dp(40), 1f
+            )
+
+            params.setMargins(dp(1), dp(2), dp(1), dp(2))
+            button.layoutParams = params
+
+            button.setOnClickListener {
+                emojiCategory = index
+                refreshKeyboard()
+            }
+
+            categoryRow.addView(button)
+        }
+
+        root.addView(categoryRow)
+
+        val emojis = emojiGroups[emojiCategory]
+
+        val columns = 8
+
+        emojis.chunked(columns).forEach { group ->
+            addRow(root, group)
+        }
+
+        val stickerButton = makeKey("ملصقات", 1f, true)
+        val abcButton = makeKey("ABC", 1f, true)
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+
+        row.addView(stickerButton)
+        row.addView(abcButton)
+        root.addView(row)
     }
 
     private fun buildSymbols(root: LinearLayout) {
         addRow(
             root,
-            listOf("َ", "ُ", "ِ", "ْ", "ّ", "ً", "ٌ", "ٍ")
+            listOf("َ","ُ","ِ","ْ","ّ","ً","ٌ","ٍ")
         )
 
         addRow(
             root,
-            listOf("ـ", "ٱ", "ٰ", "ۖ", "ۗ", "ۚ", "ۛ", "۞")
+            listOf("ـ","ٱ","ٰ","ۖ","ۗ","ۚ","ۛ","۞")
         )
 
         addRow(
             root,
-            listOf("★", "☆", "♡", "♥", "✦", "✧", "❖", "⌫")
+            listOf("★","☆","♡","♥","✦","✧","❖","⌫")
         )
     }
 
-    // شريط الأزرار المساعدة، دون زر المسافة
+    private fun buildStickers(root: LinearLayout) {
+
+        val stickers = mutableListOf(
+            "🌹❤️🌹",
+            "🌸✨🌸",
+            "👑❤️👑",
+            "🌺💐🌺",
+            "😍💕😍",
+            "🤍🕊️🤍",
+            "✨🌙✨",
+            "🎉🎊🎉",
+            "💖🥰💖",
+            "🌷🌷🌷",
+            "🔥👑🔥",
+            "❤️‍🔥❤️‍🔥"
+        )
+
+        stickers.addAll(getCustomStickers())
+
+        val addButton = makeKey("＋ إضافة ملصق", 1f, true)
+
+        addButton.setOnClickListener {
+            addCustomSticker()
+        }
+
+        root.addView(
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                addView(addButton)
+            }
+        )
+
+        stickers.chunked(3).forEach { group ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+
+            group.forEach { sticker ->
+                val button = makeText(sticker, 23, white)
+                button.background = background(dark, 10, gold)
+
+                val params = LinearLayout.LayoutParams(
+                    0, dp(58), 1f
+                )
+
+                params.setMargins(dp(3), dp(3), dp(3), dp(3))
+                button.layoutParams = params
+
+                button.setOnClickListener {
+                    commit(sticker)
+                }
+
+                row.addView(button)
+            }
+
+            root.addView(row)
+        }
+
+        val abc = makeKey("ABC", 1f, true)
+
+        root.addView(
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                addView(abc)
+            }
+        )
+    }
+
+    private fun addCustomSticker() {
+        val input = EditText(this).apply {
+            hint = "اكتب نص الملصق"
+            textSize = 18f
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("إضافة ملصق جديد")
+            .setView(input)
+            .setPositiveButton("إضافة") { _, _ ->
+                val value = input.text.toString().trim()
+
+                if (value.isNotEmpty()) {
+                    val stickers = getCustomStickers()
+                    stickers.add(value)
+
+                    prefs.edit()
+                        .putStringSet("custom_stickers", stickers)
+                        .apply()
+
+                    refreshKeyboard()
+
+                    Toast.makeText(
+                        this,
+                        "تمت إضافة الملصق",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    // المسافة في منتصف الشريط السفلي
     private fun addBottomBar(root: LinearLayout) {
+
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -460,15 +710,19 @@ class AboudKeyboardService : InputMethodService() {
         val buttons = listOf(
             "123",
             "🌐",
+            "مسافة",
             "رمز",
             "↵"
         )
 
         buttons.forEach { value ->
+
+            val weight = if (value == "مسافة") 2f else 1f
+
             row.addView(
                 makeKey(
                     value,
-                    1f,
+                    weight,
                     true
                 )
             )
@@ -477,44 +731,16 @@ class AboudKeyboardService : InputMethodService() {
         root.addView(row)
     }
 
-    // شريط مستقل للمسافة في أسفل الكيبورد
-    private fun addSpaceBar(root: LinearLayout) {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-
-        val spaceKey = makeKey(
-            "مسافة",
-            1f,
-            false
-        )
-
-        spaceKey.text = "مسافة"
-        spaceKey.textSize = 16f
-
-        row.addView(
-            spaceKey,
-            LinearLayout.LayoutParams(
-                -1,
-                dp(keyHeight)
-            ).apply {
-                setMargins(dp(2), dp(3), dp(2), dp(3))
-            }
-        )
-
-        root.addView(row)
-    }
-
     private fun showPopup(
         anchor: View,
         content: View,
-        width: Int = 230
-    ) {
+        width: Int = 260
+    ): PopupWindow {
+
         val popup = PopupWindow(
             content,
             dp(width),
-            dp(280),
+            dp(300),
             true
         )
 
@@ -522,6 +748,8 @@ class AboudKeyboardService : InputMethodService() {
         popup.setBackgroundDrawable(background(dark, 12, gold))
         popup.elevation = dp(8).toFloat()
         popup.showAsDropDown(anchor)
+
+        return popup
     }
 
     private fun showVariants(
@@ -533,12 +761,13 @@ class AboudKeyboardService : InputMethodService() {
             setPadding(dp(6), dp(6), dp(6), dp(6))
         }
 
+        val popup = showPopup(anchor, layout, 250)
+
         options.forEach { value ->
             val button = makeText(value, 23, gold)
 
             val params = LinearLayout.LayoutParams(
-                dp(48),
-                dp(55)
+                dp(48), dp(55)
             )
 
             params.setMargins(dp(3), dp(3), dp(3), dp(3))
@@ -547,13 +776,11 @@ class AboudKeyboardService : InputMethodService() {
 
             button.setOnClickListener {
                 commit(value)
-                (layout.parent as? PopupWindow)?.dismiss()
+                popup.dismiss()
             }
 
             layout.addView(button)
         }
-
-        showPopup(anchor, layout, 250)
     }
 
     private fun popupList(
@@ -572,8 +799,7 @@ class AboudKeyboardService : InputMethodService() {
             button.background = background(dark, 8)
 
             val params = LinearLayout.LayoutParams(
-                -1,
-                dp(45)
+                -1, dp(45)
             )
 
             params.setMargins(0, dp(3), 0, dp(3))
@@ -591,78 +817,22 @@ class AboudKeyboardService : InputMethodService() {
     }
 
     private fun showCountries(anchor: View) {
-        val countries = listOf(
-            "🇸🇾 سوريا",
-            "🇬🇧 English",
-            "🇺🇸 United States",
-            "🇫🇷 France",
-            "🇩🇪 Germany",
-            "🇹🇷 Türkiye",
-            "🇸🇦 السعودية",
-            "🇪🇬 مصر",
-            "🇮🇶 العراق",
-            "🇯🇴 الأردن"
-        )
 
         val items = countries.map { country ->
+
             country to {
-                when (country) {
-                    "🇬🇧 English", "🇺🇸 United States" -> {
-                        isArabic = false
-                        mode = 0
-                        refreshKeyboard()
-                    }
+                val flag = country.substringBefore(" ")
 
-                    else -> {
-                        isArabic = true
-                        mode = 0
-                        refreshKeyboard()
-
-                        if (country != "🇸🇾 سوريا") {
-                            Toast.makeText(
-                                this,
-                                "تخطيط هذه اللغة غير مضاف حالياً",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    }
-                }
+                commit(flag)
             }
         }
 
         popupList(anchor, items)
     }
 
-    private fun showTools(anchor: View) {
-        val items = listOf(
-            "👑 ABOUD KEY" to { },
-
-            "الحروف" to {
-                mode = 0
-                refreshKeyboard()
-            },
-
-            "الأرقام" to {
-                mode = 1
-                refreshKeyboard()
-            },
-
-            "الإيموجي" to {
-                mode = 2
-                refreshKeyboard()
-            },
-
-            "التشكيل والزخارف" to {
-                mode = 3
-                refreshKeyboard()
-            }
-        )
-
-        popupList(anchor, items)
-    }
-
     private fun showSettings(anchor: View) {
         val items = listOf(
+
             (if (soundOn) "🔊 الصوت: يعمل" else "🔇 الصوت: متوقف") to {
                 soundOn = !soundOn
                 prefs.edit().putBoolean("sound", soundOn).apply()
