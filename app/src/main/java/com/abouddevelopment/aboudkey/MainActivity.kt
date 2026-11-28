@@ -13,9 +13,7 @@ import android.graphics.Typeface
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import android.widget.SeekBar
-import android.net.Uri
 
 class MainActivity : Activity() {
 
@@ -27,14 +25,13 @@ class MainActivity : Activity() {
 
     private lateinit var root: LinearLayout
 
-    private val themes = listOf(
-        "black_gold" to "الأسود الذهبي",
-        "royal_blue" to "الأزرق الملكي",
-        "purple" to "البنفسجي الفاخر",
-        "green" to "الأخضر الملكي"
+    private val tones = listOf(
+        "classic" to "النغمة الكلاسيكية",
+        "soft" to "النغمة الناعمة",
+        "mechanical" to "النغمة الميكانيكية",
+        "digital" to "النغمة الرقمية",
+        "bell" to "نغمة الجرس"
     )
-
-    private var selectedTheme = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -90,60 +87,23 @@ class MainActivity : Activity() {
             refreshScreen()
         }
 
-        addActionButton(vibrationLabel()) {
-            val enabled = !prefs.getBoolean("vibration", true)
-            prefs.edit().putBoolean("vibration", enabled).apply()
-            refreshScreen()
-        }
+        addText("مستوى صوت المفاتيح")
 
-        addSpace(15)
-        addSection("خلفيات الثيمات")
+        val currentVolume = prefs.getInt("sound_volume", 70)
 
-        themes.forEach { (key, name) ->
-            addThemeControls(key, name)
-        }
-
-        addSpace(20)
-        addSection("حول التطبيق")
-        addText("كيبورد أبو خلف الشرابي")
-        addText("Premium Android Keyboard")
-        addText("الإصدار التجريبي 1.0")
-
-        setContentView(root)
-    }
-
-    private fun addThemeControls(key: String, name: String) {
-
-        addText(name)
-
-        addActionButton("اختيار صورة خلفية - $name") {
-            selectedTheme = key
-
-            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "image/*"
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-            }
-
-            startActivityForResult(intent, 100)
-        }
-
-        val currentAlpha = prefs.getInt("alpha_$key", 100)
-
-        val label = TextView(this).apply {
-            text = "شفافية الصورة: $currentAlpha%"
-            textSize = 14f
+        val volumeLabel = TextView(this).apply {
+            text = "$currentVolume%"
+            textSize = 16f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            tag = "alpha_label_$key"
         }
 
-        root.addView(label)
+        root.addView(volumeLabel)
 
-        val seekBar = SeekBar(this).apply {
+        val volumeBar = SeekBar(this).apply {
             max = 100
-            progress = currentAlpha
+            progress = currentVolume
+
             setOnSeekBarChangeListener(object :
                 SeekBar.OnSeekBarChangeListener {
 
@@ -152,10 +112,10 @@ class MainActivity : Activity() {
                     progress: Int,
                     fromUser: Boolean
                 ) {
-                    label.text = "شفافية الصورة: $progress%"
+                    volumeLabel.text = "$progress%"
                     if (fromUser) {
                         prefs.edit()
-                            .putInt("alpha_$key", progress)
+                            .putInt("sound_volume", progress)
                             .apply()
                     }
                 }
@@ -167,53 +127,46 @@ class MainActivity : Activity() {
         }
 
         root.addView(
-            seekBar,
+            volumeBar,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(45)
+                dp(50)
             )
         )
-    }
 
-    @Deprecated("Deprecated in Android")
-    override fun onActivityResult(
-        requestCode: Int,
-        resultCode: Int,
-        data: Intent?
-    ) {
-        super.onActivityResult(requestCode, resultCode, data)
+        addSpace(10)
 
-        if (requestCode == 100 && resultCode == RESULT_OK) {
-            val uri: Uri = data?.data ?: return
+        addText("نوع نغمة المفاتيح")
 
-            try {
-                val flags = data.flags and
-                    (Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                     Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        addActionButton(toneLabel()) {
+            val current = prefs.getString("sound_tone", "classic")
+            val currentIndex = tones.indexOfFirst { it.first == current }
+                .let { if (it < 0) 0 else it }
 
-                contentResolver.takePersistableUriPermission(
-                    uri,
-                    flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
+            val nextIndex = (currentIndex + 1) % tones.size
 
-                prefs.edit()
-                    .putString("image_$selectedTheme", uri.toString())
-                    .apply()
+            prefs.edit()
+                .putString("sound_tone", tones[nextIndex].first)
+                .apply()
 
-                Toast.makeText(
-                    this,
-                    "تم حفظ صورة الخلفية",
-                    Toast.LENGTH_SHORT
-                ).show()
-
-            } catch (e: Exception) {
-                Toast.makeText(
-                    this,
-                    "تعذر حفظ الصورة: ${e.message}",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
+            refreshScreen()
         }
+
+        addSpace(10)
+
+        addActionButton(vibrationLabel()) {
+            val enabled = !prefs.getBoolean("vibration", true)
+            prefs.edit().putBoolean("vibration", enabled).apply()
+            refreshScreen()
+        }
+
+        addSpace(20)
+        addSection("حول التطبيق")
+        addText("كيبورد أبو خلف الشرابي")
+        addText("Premium Android Keyboard")
+        addText("الإصدار التجريبي 1.0")
+
+        setContentView(root)
     }
 
     private fun soundLabel(): String {
@@ -228,6 +181,12 @@ class MainActivity : Activity() {
             "الاهتزاز: تشغيل"
         else
             "الاهتزاز: إيقاف"
+    }
+
+    private fun toneLabel(): String {
+        val selected = prefs.getString("sound_tone", "classic")
+        return tones.firstOrNull { it.first == selected }?.second
+            ?: "النغمة الكلاسيكية"
     }
 
     private fun refreshScreen() {
