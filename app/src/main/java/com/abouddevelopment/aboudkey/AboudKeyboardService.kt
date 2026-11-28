@@ -2,26 +2,27 @@
 package com.abouddevelopment.aboudkey
 
 import android.inputmethodservice.InputMethodService
+import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
-import android.content.Context
-import android.content.ClipboardManager
-import android.view.View
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.view.Gravity
+import android.view.View
 import android.view.SoundEffectConstants
+import android.view.ViewConfiguration
 import android.view.inputmethod.InputConnection
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.Toast
+import android.widget.*
+import android.graphics.drawable.GradientDrawable
 
 class AboudKeyboardService : InputMethodService() {
 
-    private var isArabic = true
+    private var arabic = true
     private var mode = "letters"
-
     private var keyHeight = 48
     private var keySize = 19
-    private var soundEnabled = true
+    private var soundOn = true
+    private var tone: ToneGenerator? = null
 
     private val gold = Color.rgb(212, 175, 55)
     private val dark = Color.rgb(38, 38, 38)
@@ -31,351 +32,462 @@ class AboudKeyboardService : InputMethodService() {
         getSharedPreferences("aboud_settings", Context.MODE_PRIVATE)
     }
 
-    override fun onCreateInputView(): View {
+    private val variants = mapOf(
+        "ا" to listOf("أ","إ","آ","ٱ","ء"),
+        "أ" to listOf("ا","إ","آ","ٱ"),
+        "إ" to listOf("ا","أ","آ","ٱ"),
+        "و" to listOf("ؤ","و"),
+        "ي" to listOf("ئ","ى","ي"),
+        "ه" to listOf("ة","ه"),
+        "ة" to listOf("ه","ة"),
+        "ى" to listOf("ي","ى"),
+        "ك" to listOf("ڪ","ك"),
+        "س" to listOf("س","ش"),
+        "د" to listOf("ذ","د"),
+        "ر" to listOf("ز","ر"),
+        "ض" to listOf("ظ","ض"),
+        "ت" to listOf("ة","ت")
+    )
+
+    private val countries = listOf(
+        "🇸🇦  العربية",
+        "🇬🇧  English",
+        "🇧🇬  Български",
+        "🇫🇷  Français",
+        "🇩🇪  Deutsch",
+        "🇪🇸  Español",
+        "🇹🇷  Türkçe",
+        "🇮🇹  Italiano",
+        "🇷🇺  Русский",
+        "🇺🇸  English (US)"
+    )
+
+    override fun onCreate() {
+        super.onCreate()
         keyHeight = prefs.getInt("height", 48)
         keySize = prefs.getInt("size", 19)
-        soundEnabled = prefs.getBoolean("sound", true)
-        return createKeyboard()
+        soundOn = prefs.getBoolean("sound", true)
+        tone = ToneGenerator(AudioManager.STREAM_SYSTEM, 65)
     }
 
-    private fun refreshKeyboard() {
-        setInputView(createKeyboard())
+    override fun onDestroy() {
+        tone?.release()
+        tone = null
+        super.onDestroy()
     }
 
-    private fun createKeyboard(): View {
+    override fun onCreateInputView(): View = buildKeyboard()
 
+    private fun playKeySound() {
+        if (soundOn) {
+            try {
+                tone?.startTone(ToneGenerator.TONE_PROP_BEEP, 45)
+            } catch (_: Exception) {
+                // الصوت قد يتأثر بإعدادات الجهاز
+            }
+        }
+    }
+
+    private fun refresh() {
+        setInputView(buildKeyboard())
+    }
+
+    private fun buildKeyboard(): View {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(black)
             setPadding(3, 5, 3, 5)
         }
 
-        fun addButton(
-            parent: LinearLayout,
-            label: String,
-            weight: Float = 1f,
-            height: Int = keyHeight,
-            action: () -> Unit
-        ) {
-            val button = Button(this).apply {
-                text = label
-                textSize = if (label.length > 3) 13f
-                           else keySize.toFloat()
-                setTextColor(gold)
-                setTypeface(null, Typeface.BOLD)
-                setBackgroundColor(dark)
-                isAllCaps = false
-                setPadding(0, 0, 0, 0)
-
-                setOnClickListener {
-                    if (soundEnabled) {
-                        it.playSoundEffect(
-                            SoundEffectConstants.CLICK
-                        )
-                    }
-                    action()
-                }
-            }
-
-            parent.addView(
-                button,
-                LinearLayout.LayoutParams(
-                    0, dp(height), weight
-                ).apply {
-                    setMargins(2, 2, 2, 2)
-                }
-            )
-        }
-
-        fun addRow(
+        fun row(
             keys: List<String>,
             height: Int = keyHeight
         ) {
-            val row = LinearLayout(this).apply {
+            val line = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
             }
 
             keys.forEach { key ->
-                addButton(row, key, 1f, height) {
-                    handleKey(key)
+                val button = Button(this).apply {
+                    text = key
+                    textSize = keySize.toFloat()
+                    setTextColor(gold)
+                    setTypeface(null, Typeface.BOLD)
+                    setBackgroundColor(dark)
+                    isAllCaps = false
+                    setPadding(0, 0, 0, 0)
+
+                    setOnClickListener {
+                        playKeySound()
+                        press(key)
+                    }
+
+                    if (variants.containsKey(key)) {
+                        setOnLongClickListener {
+                            playKeySound()
+                            showVariants(it, key)
+                            true
+                        }
+                    }
                 }
+
+                line.addView(
+                    button,
+                    LinearLayout.LayoutParams(
+                        0, dp(height), 1f
+                    ).apply {
+                        setMargins(2, 2, 2, 2)
+                    }
+                )
             }
 
-            root.addView(
-                row,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-            )
+            root.addView(line)
         }
 
-        // الشريط العلوي
+        // شريط الأدوات
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
 
-        addButton(toolbar, "🌍", height = 43) {
-            isArabic = !isArabic
-            mode = "letters"
-            Toast.makeText(
-                this,
-                if (isArabic) "العربية" else "English",
-                Toast.LENGTH_SHORT
-            ).show()
-            refreshKeyboard()
+        fun tool(label: String, action: () -> Unit) {
+            val b = Button(this).apply {
+                text = label
+                textSize = 18f
+                setTextColor(gold)
+                setBackgroundColor(dark)
+                isAllCaps = false
+                setOnClickListener {
+                    playKeySound()
+                    action()
+                }
+            }
+
+            toolbar.addView(
+                b,
+                LinearLayout.LayoutParams(0, dp(42), 1f)
+            )
         }
 
-        addButton(toolbar, "▤", height = 43) {
-            pasteClipboard()
-        }
-
-        addButton(toolbar, "⚙", height = 43) {
-            mode = "settings"
-            refreshKeyboard()
-        }
-
-        addButton(toolbar, "⋯", height = 43) {
-            mode = "tools"
-            refreshKeyboard()
-        }
+        tool("🌍") { showCountries() }
+        tool("⚙") { showSettings() }
+        tool("⋯") { showTools() }
 
         root.addView(toolbar)
 
         when (mode) {
-
             "letters" -> {
-                if (isArabic) {
-                    addRow(listOf(
-                        "ض","ص","ث","ق","ف","غ",
-                        "ع","ه","خ","ح","ج"
-                    ))
-
-                    addRow(listOf(
-                        "ش","س","ي","ب","ل","ا",
-                        "ت","ن","م","ك","ط"
-                    ))
-
-                    addRow(listOf(
-                        "ذ","ع","ؤ","ر","ى","ة",
-                        "و","ز","ظ","د","⌫"
-                    ))
+                if (arabic) {
+                    row(listOf("ض","ص","ث","ق","ف","غ","ع","ه","خ","ح","ج"))
+                    row(listOf("ش","س","ي","ب","ل","ا","ت","ن","م","ك","ط"))
+                    row(listOf("ذ","ع","ؤ","ر","ى","ة","و","ز","ظ","د","⌫"))
                 } else {
-                    addRow(listOf(
-                        "q","w","e","r","t",
-                        "y","u","i","o","p"
-                    ))
-
-                    addRow(listOf(
-                        "a","s","d","f","g","h","j","k","l"
-                    ))
-
-                    addRow(listOf(
-                        "z","x","c","v","b","n","m","⌫"
-                    ))
+                    row(listOf("q","w","e","r","t","y","u","i","o","p"))
+                    row(listOf("a","s","d","f","g","h","j","k","l"))
+                    row(listOf("z","x","c","v","b","n","m","⌫"))
                 }
             }
 
             "emoji" -> {
-                addRow(listOf("😀","😂","🥰","😍","😘","😎"))
-                addRow(listOf("😭","😡","🤔","👍","👎","❤️"))
-                addRow(listOf("💔","💕","🔥","🌹","👏","🙏"))
-                addRow(listOf("🎉","⭐","🌙","☀️","💯","🤣"))
-                addRow(listOf("🐱","🐶","🦁","🌺","🍀","⚽"))
+                row(listOf("😀","😂","🥰","😍","😘","😎"))
+                row(listOf("😭","😡","🤔","👍","👎","❤️"))
+                row(listOf("💔","💕","🔥","🌹","👏","🙏"))
+                row(listOf("🎉","⭐","🌙","☀️","💯","🤣"))
+                row(listOf("🐱","🐶","🦁","🌺","🍀","⚽"))
             }
 
             "diacritics" -> {
-                addRow(listOf("َ","ُ","ِ","ْ","ّ","ٰ"))
-                addRow(listOf("ً","ٌ","ٍ","ٓ","ٔ","ٕ"))
-                addRow(listOf("ـ","ۡ","ۢ","ۣ","ۤ","ۥ"))
+                row(listOf("َ","ُ","ِ","ْ","ّ","ٰ"))
+                row(listOf("ً","ٌ","ٍ","ٓ","ٔ","ٕ"))
+                row(listOf("ـ","ۡ","ۢ","ۣ","ۤ","ۥ"))
             }
 
             "decorations" -> {
-                addRow(listOf("ـ","۞","❀","♡","ღ","✦"))
-                addRow(listOf("★","☆","♛","♕","❥","❦"))
-                addRow(listOf("『","』","【","】","彡","乂"))
-                addRow(listOf("༺","༻","◈","◇","◆","✿"))
+                row(listOf("ـ","۞","❀","♡","ღ","✦"))
+                row(listOf("★","☆","♛","♕","❥","❦"))
+                row(listOf("『","』","【","】","彡","乂"))
+                row(listOf("༺","༻","◈","◇","◆","✿"))
             }
 
             "numbers" -> {
-                addRow(listOf("1","2","3","4","5","6"))
-                addRow(listOf("7","8","9","0","@","#"))
-                addRow(listOf("!","؟","،","؛","%","&"))
-                addRow(listOf("+","-","=","/","*","("))
-            }
-
-            "tools" -> {
-                addRow(listOf("😀","التشكيل","الزخارف"))
-                addRow(listOf("123","الحروف","رجوع"))
-                addRow(listOf("📷","🎬","📁","🎙"))
-            }
-
-            "settings" -> {
-                addRow(listOf("ارتفاع +","ارتفاع -"))
-                addRow(listOf("حجم +","حجم -"))
-                addRow(listOf("الصوت","رجوع"))
-                addRow(listOf("حفظ"))
+                row(listOf("1","2","3","4","5","6"))
+                row(listOf("7","8","9","0","@","#"))
+                row(listOf("!","؟","،","؛","%","&"))
+                row(listOf("+","-","=","/","*","("))
             }
         }
 
-        // الشريط السفلي
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
 
-        addButton(bottom, "123", height = 48) {
+        fun bottomButton(label: String, weight: Float = 1f, action: () -> Unit) {
+            val b = Button(this).apply {
+                text = label
+                textSize = 16f
+                setTextColor(gold)
+                setBackgroundColor(dark)
+                isAllCaps = false
+                setOnClickListener {
+                    playKeySound()
+                    action()
+                }
+            }
+            bottom.addView(
+                b,
+                LinearLayout.LayoutParams(0, dp(48), weight)
+                    .apply { setMargins(2, 2, 2, 2) }
+            )
+        }
+
+        bottomButton("123") {
             mode = if (mode == "numbers") "letters" else "numbers"
-            refreshKeyboard()
+            refresh()
         }
 
-        addButton(bottom, "😀", height = 48) {
+        bottomButton("😀") {
             mode = if (mode == "emoji") "letters" else "emoji"
-            refreshKeyboard()
+            refresh()
         }
 
-        addButton(bottom, "🌐", height = 48) {
-            isArabic = !isArabic
-            mode = "letters"
-            refreshKeyboard()
+        bottomButton("🌐") {
+            showCountries()
         }
 
-        addButton(bottom, "مسافة", 2.5f, 48) {
+        bottomButton("مسافة", 2f) {
             currentInputConnection?.commitText(" ", 1)
         }
 
-        addButton(bottom, "⌫", height = 48) {
+        bottomButton("⌫") {
             currentInputConnection?.deleteSurroundingText(1, 0)
         }
 
-        addButton(bottom, "↵", height = 48) {
+        bottomButton("↵") {
             currentInputConnection?.commitText("\n", 1)
         }
 
         root.addView(bottom)
-
         return root
     }
 
-    private fun handleKey(key: String) {
+    private fun press(key: String) {
         val ic = currentInputConnection ?: return
 
         when (key) {
             "⌫" -> ic.deleteSurroundingText(1, 0)
-            "مسافة" -> ic.commitText(" ", 1)
-            "↵" -> ic.commitText("\n", 1)
-
-            "😀" -> {
-                mode = "emoji"
-                refreshKeyboard()
-            }
-
-            "التشكيل" -> {
-                mode = "diacritics"
-                refreshKeyboard()
-            }
-
-            "الزخارف" -> {
-                mode = "decorations"
-                refreshKeyboard()
-            }
-
-            "123" -> {
-                mode = "numbers"
-                refreshKeyboard()
-            }
-
-            "الحروف" -> {
-                mode = "letters"
-                refreshKeyboard()
-            }
-
-            "رجوع" -> {
-                mode = "letters"
-                refreshKeyboard()
-            }
-
-            "ارتفاع +" -> changeSetting("height", 4)
-            "ارتفاع -" -> changeSetting("height", -4)
-            "حجم +" -> changeSetting("size", 1)
-            "حجم -" -> changeSetting("size", -1)
-
-            "الصوت" -> {
-                soundEnabled = !soundEnabled
-                Toast.makeText(
-                    this,
-                    if (soundEnabled) "الصوت مفعل"
-                    else "الصوت متوقف",
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-
-            "حفظ" -> {
-                prefs.edit()
-                    .putInt("height", keyHeight)
-                    .putInt("size", keySize)
-                    .putBoolean("sound", soundEnabled)
-                    .apply()
-
-                mode = "letters"
-                refreshKeyboard()
-            }
-
-            "📷", "🎬", "📁", "🎙" -> {
-                Toast.makeText(
-                    this,
-                    "هذه الميزة تحتاج تكامل Android إضافياً",
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-
             else -> ic.commitText(key, 1)
         }
     }
 
-    private fun changeSetting(setting: String, amount: Int) {
-        if (setting == "height") {
-            keyHeight = (keyHeight + amount).coerceIn(35, 70)
-        } else {
-            keySize = (keySize + amount).coerceIn(12, 32)
+    private fun showVariants(anchor: View, key: String) {
+        val options = variants[key] ?: return
+
+        val popupContent = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(dark)
+            setPadding(5, 5, 5, 5)
         }
-        refreshKeyboard()
-    }
 
-    private fun pasteClipboard() {
-        try {
-            val clipboard = getSystemService(
-                Context.CLIPBOARD_SERVICE
-            ) as ClipboardManager
+        val popup = PopupWindow(
+            popupContent,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            dp(55),
+            true
+        )
 
-            val clip = clipboard.primaryClip
-
-            if (clip != null && clip.itemCount > 0) {
-                val text = clip.getItemAt(0)
-                    .coerceToText(this)
-
-                currentInputConnection?.commitText(text, 1)
-            } else {
-                Toast.makeText(
-                    this,
-                    "الحافظة فارغة",
-                    Toast.LENGTH_SHORT
-                ).show()
+        options.forEach { option ->
+            val b = Button(this).apply {
+                text = option
+                textSize = 22f
+                setTextColor(gold)
+                setBackgroundColor(dark)
+                isAllCaps = false
+                setOnClickListener {
+                    playKeySound()
+                    currentInputConnection?.commitText(option, 1)
+                    popup.dismiss()
+                }
             }
-        } catch (e: Exception) {
-            Toast.makeText(
-                this,
-                "تعذر الوصول إلى الحافظة",
-                Toast.LENGTH_SHORT
-            ).show()
+            popupContent.addView(
+                b,
+                LinearLayout.LayoutParams(dp(48), dp(48))
+            )
         }
+
+        popup.elevation = dp(8).toFloat()
+        popup.showAsDropDown(anchor, 0, -dp(65))
     }
 
-    private fun dp(value: Int): Int {
-        return (
-            value * resources.displayMetrics.density
-        ).toInt()
+    private fun showCountries() {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(dark)
+            setPadding(8, 8, 8, 8)
+        }
+
+        val popup = PopupWindow(
+            layout,
+            dp(230),
+            dp(330),
+            true
+        )
+
+        countries.forEachIndexed { index, country ->
+            val b = Button(this).apply {
+                text = country
+                textSize = 16f
+                setTextColor(gold)
+                setBackgroundColor(dark)
+                isAllCaps = false
+                setOnClickListener {
+                    when (index) {
+                        0 -> arabic = true
+                        1, 9 -> arabic = false
+                        else -> {
+                            Toast.makeText(
+                                this@AboudKeyboardService,
+                                "هذه اللغة تحتاج إضافة تخطيط حروف خاص بها",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            return@setOnClickListener
+                        }
+                    }
+                    mode = "letters"
+                    popup.dismiss()
+                    refresh()
+                }
+            }
+            layout.addView(
+                b,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(44)
+                )
+            )
+        }
+
+        popup.elevation = dp(8).toFloat()
+        popup.showAtLocation(
+            window?.window?.decorView,
+            Gravity.TOP or Gravity.CENTER_HORIZONTAL,
+            0,
+            dp(80)
+        )
     }
+
+    private fun showTools() {
+        val items = arrayOf(
+            "الإيموجي",
+            "التشكيل",
+            "الزخارف",
+            "الأرقام",
+            "الحروف"
+        )
+
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(dark)
+        }
+
+        val popup = PopupWindow(
+            layout,
+            dp(210),
+            dp(260),
+            true
+        )
+
+        items.forEachIndexed { index, item ->
+            val b = Button(this).apply {
+                text = item
+                setTextColor(gold)
+                setBackgroundColor(dark)
+                isAllCaps = false
+                setOnClickListener {
+                    mode = when (index) {
+                        0 -> "emoji"
+                        1 -> "diacritics"
+                        2 -> "decorations"
+                        3 -> "numbers"
+                        else -> "letters"
+                    }
+                    popup.dismiss()
+                    refresh()
+                }
+            }
+            layout.addView(b)
+        }
+
+        popup.showAtLocation(
+            window?.window?.decorView,
+            Gravity.CENTER,
+            0,
+            0
+        )
+    }
+
+    private fun showSettings() {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(20, 10, 20, 10)
+            setBackgroundColor(Color.WHITE)
+        }
+
+        val hTitle = TextView(this).apply {
+            text = "ارتفاع الأزرار"
+            setTextColor(Color.BLACK)
+        }
+
+        val hBar = SeekBar(this).apply {
+            max = 35
+            progress = keyHeight - 35
+        }
+
+        val sTitle = TextView(this).apply {
+            text = "حجم الحروف"
+            setTextColor(Color.BLACK)
+        }
+
+        val sBar = SeekBar(this).apply {
+            max = 20
+            progress = keySize - 12
+        }
+
+        val sound = CheckBox(this).apply {
+            text = "تفعيل الصوت"
+            setTextColor(Color.BLACK)
+            isChecked = soundOn
+        }
+
+        layout.addView(hTitle)
+        layout.addView(hBar)
+        layout.addView(sTitle)
+        layout.addView(sBar)
+        layout.addView(sound)
+
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("إعدادات ABOUD KEY")
+            .setView(layout)
+            .setPositiveButton("حفظ") { _, _ ->
+                keyHeight = hBar.progress + 35
+                keySize = sBar.progress + 12
+                soundOn = sound.isChecked
+
+                prefs.edit()
+                    .putInt("height", keyHeight)
+                    .putInt("size", keySize)
+                    .putBoolean("sound", soundOn)
+                    .apply()
+
+                refresh()
+            }
+            .setNegativeButton("إلغاء", null)
+            .create()
+
+        dialog.show()
+    }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
 }
