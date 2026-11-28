@@ -4,7 +4,10 @@ package com.abouddevelopment.aboudkey
 import android.inputmethodservice.InputMethodService
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.BitmapFactory
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.LayerDrawable
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -18,13 +21,11 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import android.content.ClipboardManager
 import android.content.Intent
+import android.net.Uri
+import android.graphics.drawable.ColorDrawable
 import org.json.JSONArray
 
 class AboudKeyboardService : InputMethodService() {
-
-    // ==============================
-    // الإعدادات الأساسية
-    // ==============================
 
     private var isArabic = true
     private var isNumbers = false
@@ -57,7 +58,6 @@ class AboudKeyboardService : InputMethodService() {
     )
 
     private val themes = listOf(
-
         KeyboardTheme(
             "الأسود الذهبي",
             Color.rgb(12, 12, 15),
@@ -66,7 +66,6 @@ class AboudKeyboardService : InputMethodService() {
             Color.rgb(90, 72, 35),
             Color.rgb(220, 180, 65)
         ),
-
         KeyboardTheme(
             "الأزرق الملكي",
             Color.rgb(7, 15, 35),
@@ -75,7 +74,6 @@ class AboudKeyboardService : InputMethodService() {
             Color.rgb(35, 85, 145),
             Color.rgb(50, 150, 255)
         ),
-
         KeyboardTheme(
             "البنفسجي الفاخر",
             Color.rgb(22, 10, 30),
@@ -84,7 +82,6 @@ class AboudKeyboardService : InputMethodService() {
             Color.rgb(110, 55, 130),
             Color.rgb(195, 110, 255)
         ),
-
         KeyboardTheme(
             "الأخضر الملكي",
             Color.rgb(7, 22, 17),
@@ -98,9 +95,12 @@ class AboudKeyboardService : InputMethodService() {
     private val currentTheme: KeyboardTheme
         get() = themes[themeIndex.coerceIn(0, themes.lastIndex)]
 
-    // ==============================
-    // الإيموجي
-    // ==============================
+    private val themeKeys = listOf(
+        "black_gold",
+        "royal_blue",
+        "purple",
+        "green"
+    )
 
     private val emojis = listOf(
         "😀","😃","😄","😁","😆","😅",
@@ -114,10 +114,6 @@ class AboudKeyboardService : InputMethodService() {
         "💯","☀️","🌙","💫","🌍","🎁"
     )
 
-    // ==============================
-    // أعلام الدول
-    // ==============================
-
     private val flags = listOf(
         "🇸🇾","🇵🇸","🇧🇬","🇸🇦","🇦🇪","🇪🇬",
         "🇯🇴","🇱🇧","🇮🇶","🇰🇼","🇶🇦","🇴🇲",
@@ -128,10 +124,6 @@ class AboudKeyboardService : InputMethodService() {
         "🇺🇦","🇰🇷","🇲🇽","🇿🇦","🇮🇷","🇾🇪",
         "🇵🇱","🇵🇹","🇦🇷","🇲🇾","🇮🇩","🇳🇬"
     )
-
-    // ==============================
-    // بدء الخدمة
-    // ==============================
 
     override fun onCreate() {
         super.onCreate()
@@ -152,9 +144,49 @@ class AboudKeyboardService : InputMethodService() {
         return createKeyboard()
     }
 
-    // ==============================
-    // إنشاء الكيبورد
-    // ==============================
+    // خلفية الثيم مع صورة المعرض وشفافيتها
+
+    private fun applyThemeBackground(
+        view: View,
+        theme: KeyboardTheme
+    ) {
+        val key = themeKeys[themeIndex.coerceIn(0, themeKeys.lastIndex)]
+        val imageUri = prefs.getString("image_$key", null)
+        val alphaPercent = prefs.getInt("alpha_$key", 100)
+            .coerceIn(0, 100)
+
+        if (imageUri == null) {
+            view.setBackgroundColor(theme.background)
+            return
+        }
+
+        try {
+            val uri = Uri.parse(imageUri)
+
+            val bitmap = contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it)
+            }
+
+            if (bitmap == null) {
+                view.setBackgroundColor(theme.background)
+                return
+            }
+
+            val photo = BitmapDrawable(resources, bitmap).apply {
+                alpha = (alphaPercent * 255 / 100)
+                gravity = Gravity.FILL
+            }
+
+            val background = ColorDrawable(theme.background)
+
+            view.background = LayerDrawable(
+                arrayOf(background, photo)
+            )
+
+        } catch (e: Exception) {
+            view.setBackgroundColor(theme.background)
+        }
+    }
 
     private fun createKeyboard(): View {
 
@@ -167,10 +199,9 @@ class AboudKeyboardService : InputMethodService() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(5), dp(6), dp(5), dp(6))
-            setBackgroundColor(theme.background)
         }
 
-        // شريط الأدوات
+        applyThemeBackground(root, theme)
 
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -211,81 +242,26 @@ class AboudKeyboardService : InputMethodService() {
 
         root.addView(toolbar)
 
-        // الرموز السريعة
-
-        addRow(
-            root,
-            listOf("★","♡","✓","→","←","∞","♛")
-        )
-
-        // ==============================
-        // ثلاثة أسطر للحروف
-        // ==============================
+        addRow(root, listOf("★","♡","✓","→","←","∞","♛"))
 
         if (isNumbers) {
 
-            addRow(
-                root,
-                listOf("1","2","3","4","5","6","7","8","9","0")
-            )
+            addRow(root, listOf("1","2","3","4","5","6","7","8","9","0"))
+            addRow(root, listOf("@","#","$","%","&","-","+","(",")","="))
+            addRow(root, listOf("*","\"","'",";",":","!","?","/","\\","⌫"))
 
-            addRow(
-                root,
-                listOf("@","#","$","%","&","-","+","(",")","=")
-            )
+        } else if (isArabic) {
 
-            addRow(
-                root,
-                listOf("*","\"","'",";",":","!","?","/","\\","⌫")
-            )
-
-       } else if (isArabic) {
-
-    // الصف الأول
-    addRow(
-        root,
-        listOf("ض","ص","ث","ق","ف","غ","ع","ه","خ","ح","ج","د")
-    )
-
-    // الصف الثاني
-    addRow(
-        root,
-        listOf("ش","س","ي","ب","ل","ا","ت","ن","م","ك","ط")
-    )
-
-    // الصف الثالث
-    addRow(
-        root,
-        listOf("ئ","ء","ؤ","ر","لا","ى","ة","و","ز","ظ")
-    )
+            addRow(root, listOf("ض","ص","ث","ق","ف","غ","ع","ه","خ","ح","ج","د"))
+            addRow(root, listOf("ش","س","ي","ب","ل","ا","ت","ن","م","ك","ط"))
+            addRow(root, listOf("ئ","ء","ؤ","ر","لا","ى","ة","و","ز","ظ"))
 
         } else {
 
-            // السطر الأول
-
-            addRow(
-                root,
-                listOf("q","w","e","r","t","y","u","i","o","p")
-            )
-
-            // السطر الثاني
-
-            addRow(
-                root,
-                listOf("a","s","d","f","g","h","j","k","l")
-            )
-
-            // السطر الثالث
-
-            addRow(
-                root,
-                listOf("⇧","z","x","c","v","b","n","m","⌫")
-            )
+            addRow(root, listOf("q","w","e","r","t","y","u","i","o","p"))
+            addRow(root, listOf("a","s","d","f","g","h","j","k","l"))
+            addRow(root, listOf("⇧","z","x","c","v","b","n","m","⌫"))
         }
-
-        // ==============================
-        // الصف السفلي
-        // ==============================
 
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -293,39 +269,24 @@ class AboudKeyboardService : InputMethodService() {
         }
 
         val bottomKeys = listOf(
-            "🌐",
-            "?123",
-            "📋",
-            ",",
-            "مسافة",
-            ".",
-            "⌫",
-            "↵"
+            "🌐", "?123", "📋", ",",
+            "مسافة", ".", "⌫", "↵"
         )
 
         bottomKeys.forEach { key ->
 
-            val weight = when (key) {
-                "مسافة" -> 2.5f
-                else -> 1f
-            }
-
+            val weight = if (key == "مسافة") 2.5f else 1f
             val button = makeButton(key, 13f)
 
             bottom.addView(
                 button,
-                LinearLayout.LayoutParams(
-                    0,
-                    dp(keyHeight),
-                    weight
-                ).apply {
+                LinearLayout.LayoutParams(0, dp(keyHeight), weight).apply {
                     setMargins(dp(2), dp(3), dp(2), dp(3))
                 }
             )
 
             button.setOnClickListener {
                 tap(button)
-
                 when (key) {
                     "📋" -> showClipboardPanel()
                     else -> handleKey(key)
@@ -342,29 +303,19 @@ class AboudKeyboardService : InputMethodService() {
         }
 
         root.addView(bottom)
-
         return root
     }
-
-    // ==============================
-    // شريط الأدوات
-    // ==============================
 
     private fun addTool(
         row: LinearLayout,
         label: String,
         action: () -> Unit
     ) {
-
         val button = makeButton(label, 16f)
 
         row.addView(
             button,
-            LinearLayout.LayoutParams(
-                0,
-                dp(43),
-                1f
-            ).apply {
+            LinearLayout.LayoutParams(0, dp(43), 1f).apply {
                 setMargins(dp(1), dp(2), dp(1), dp(2))
             }
         )
@@ -375,14 +326,7 @@ class AboudKeyboardService : InputMethodService() {
         }
     }
 
-    // ==============================
-    // إنشاء أسطر الحروف
-    // ==============================
-
-    private fun addRow(
-        root: LinearLayout,
-        keys: List<String>
-    ) {
+    private fun addRow(root: LinearLayout, keys: List<String>) {
 
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -395,11 +339,7 @@ class AboudKeyboardService : InputMethodService() {
 
             row.addView(
                 button,
-                LinearLayout.LayoutParams(
-                    0,
-                    dp(keyHeight),
-                    1f
-                ).apply {
+                LinearLayout.LayoutParams(0, dp(keyHeight), 1f).apply {
                     setMargins(dp(2), dp(3), dp(2), dp(3))
                 }
             )
@@ -410,23 +350,16 @@ class AboudKeyboardService : InputMethodService() {
             }
 
             button.setOnLongClickListener {
-
                 tap(button)
 
                 if (key == "⌫") {
                     currentInputConnection?.deleteSurroundingText(30, 0)
                 } else {
                     val alternatives = getAlternatives(key)
-
                     if (alternatives.isNotEmpty()) {
-                        showPanel(
-                            "alternatives",
-                            "الحروف البديلة",
-                            alternatives
-                        )
+                        showPanel("alternatives", "الحروف البديلة", alternatives)
                     }
                 }
-
                 true
             }
         }
@@ -434,24 +367,15 @@ class AboudKeyboardService : InputMethodService() {
         root.addView(row)
     }
 
-    // ==============================
-    // تصميم الأزرار
-    // ==============================
-
-    private fun makeButton(
-        text: String,
-        size: Float
-    ): Button {
+    private fun makeButton(text: String, size: Float): Button {
 
         val theme = currentTheme
 
         return Button(this).apply {
-
             this.text = text
             textSize = size
             setTextColor(theme.text)
             typeface = Typeface.DEFAULT_BOLD
-
             isAllCaps = false
             stateListAnimator = null
 
@@ -465,21 +389,11 @@ class AboudKeyboardService : InputMethodService() {
         }
     }
 
-    // ==============================
-    // لوحة الإيموجي والأعلام والحروف
-    // ==============================
-
-    private fun showPanel(
-        mode: String,
-        title: String,
-        items: List<String>
-    ) {
-
+    private fun showPanel(mode: String, title: String, items: List<String>) {
         panelMode = mode
         panelTitle = title
         panelItems = items
         showingPanel = true
-
         setInputView(createKeyboard())
     }
 
@@ -490,10 +404,9 @@ class AboudKeyboardService : InputMethodService() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(7), dp(7), dp(7), dp(7))
-            setBackgroundColor(theme.background)
         }
 
-        // رأس اللوحة
+        applyThemeBackground(root, theme)
 
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -508,42 +421,21 @@ class AboudKeyboardService : InputMethodService() {
             gravity = Gravity.CENTER
         }
 
-        header.addView(
-            title,
-            LinearLayout.LayoutParams(0, dp(45), 1f)
-        )
+        header.addView(title, LinearLayout.LayoutParams(0, dp(45), 1f))
 
         if (panelMode == "clipboard") {
-
             val clearButton = makeButton("مسح الكل", 11f)
-
-            header.addView(
-                clearButton,
-                LinearLayout.LayoutParams(dp(85), dp(42))
-            )
-
-            clearButton.setOnClickListener {
-                clearClipboardHistory()
-            }
+            header.addView(clearButton, LinearLayout.LayoutParams(dp(85), dp(42)))
+            clearButton.setOnClickListener { clearClipboardHistory() }
         }
 
         val back = makeButton("رجوع ↩", 13f)
-
-        header.addView(
-            back,
-            LinearLayout.LayoutParams(dp(80), dp(42))
-        )
-
-        back.setOnClickListener {
-            closePanel()
-        }
+        header.addView(back, LinearLayout.LayoutParams(dp(80), dp(42)))
+        back.setOnClickListener { closePanel() }
 
         root.addView(header)
 
-        // مساحة الاختيارات
-
         val scroll = ScrollView(this)
-
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
@@ -556,7 +448,6 @@ class AboudKeyboardService : InputMethodService() {
             }
 
             group.forEach { item ->
-
                 val button = makeButton(
                     item,
                     if (panelMode == "clipboard") 11f else 22f
@@ -564,30 +455,20 @@ class AboudKeyboardService : InputMethodService() {
 
                 row.addView(
                     button,
-                    LinearLayout.LayoutParams(
-                        0,
-                        dp(keyHeight),
-                        1f
-                    ).apply {
+                    LinearLayout.LayoutParams(0, dp(keyHeight), 1f).apply {
                         setMargins(dp(2), dp(3), dp(2), dp(3))
                     }
                 )
 
                 button.setOnClickListener {
-
                     tap(button)
-
                     currentInputConnection?.commitText(item, 1)
-
                     closePanel()
                 }
             }
 
             repeat(6 - group.size) {
-                row.addView(
-                    View(this),
-                    LinearLayout.LayoutParams(0, dp(keyHeight), 1f)
-                )
+                row.addView(View(this), LinearLayout.LayoutParams(0, dp(keyHeight), 1f))
             }
 
             content.addView(row)
@@ -608,111 +489,63 @@ class AboudKeyboardService : InputMethodService() {
     }
 
     private fun closePanel() {
-
         showingPanel = false
         panelMode = "keyboard"
         panelItems = emptyList()
-
         setInputView(createKeyboard())
     }
 
-    // ==============================
-    // الحافظة
-    // ==============================
-
     private fun showClipboardPanel() {
 
-        val clipboard = getSystemService(CLIPBOARD_SERVICE)
-                as ClipboardManager
-
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
         val history = JSONArray(
             prefs.getString("clipboard_history", "[]") ?: "[]"
         )
 
         val current = try {
             if (clipboard.hasPrimaryClip()) {
-                clipboard.primaryClip
-                    ?.getItemAt(0)
-                    ?.coerceToText(this)
-                    ?.toString()
-                    ?: ""
-            } else {
-                ""
-            }
+                clipboard.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString() ?: ""
+            } else ""
         } catch (e: Exception) {
             ""
         }
 
         val updated = JSONArray()
 
-        if (current.isNotBlank()) {
-            updated.put(current.take(5000))
-        }
+        if (current.isNotBlank()) updated.put(current.take(5000))
 
         for (i in 0 until history.length()) {
-
             val item = history.optString(i)
-
-            if (
-                item.isNotBlank() &&
-                item != current &&
-                updated.length() < 30
-            ) {
+            if (item.isNotBlank() && item != current && updated.length() < 30) {
                 updated.put(item)
             }
         }
 
-        prefs.edit()
-            .putString("clipboard_history", updated.toString())
-            .apply()
+        prefs.edit().putString("clipboard_history", updated.toString()).apply()
 
         val items = mutableListOf<String>()
-
         for (i in 0 until updated.length()) {
             items.add(updated.optString(i))
         }
 
         if (items.isEmpty()) {
-            Toast.makeText(
-                this,
-                "الحافظة فارغة",
-                Toast.LENGTH_SHORT
-            ).show()
+            Toast.makeText(this, "الحافظة فارغة", Toast.LENGTH_SHORT).show()
             return
         }
 
-        showPanel(
-            "clipboard",
-            "الحافظة 📋",
-            items
-        )
+        showPanel("clipboard", "الحافظة 📋", items)
     }
 
     private fun clearClipboardHistory() {
-
-        prefs.edit()
-            .putString("clipboard_history", "[]")
-            .apply()
-
-        Toast.makeText(
-            this,
-            "تم مسح سجل الحافظة",
-            Toast.LENGTH_SHORT
-        ).show()
-
+        prefs.edit().putString("clipboard_history", "[]").apply()
+        Toast.makeText(this, "تم مسح سجل الحافظة", Toast.LENGTH_SHORT).show()
         closePanel()
     }
 
-    // ==============================
-    // الإعدادات
-    // ==============================
-
     private fun showSettings() {
-
         panelMode = "settings"
         panelTitle = "إعدادات ABOUD KEY"
         showingPanel = true
-
         setInputView(createSettingsPanel())
     }
 
@@ -723,8 +556,9 @@ class AboudKeyboardService : InputMethodService() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(10), dp(8), dp(10), dp(8))
-            setBackgroundColor(theme.background)
         }
+
+        applyThemeBackground(root, theme)
 
         val title = TextView(this).apply {
             text = "إعدادات لوحة المفاتيح ⚙"
@@ -734,70 +568,43 @@ class AboudKeyboardService : InputMethodService() {
             typeface = Typeface.DEFAULT_BOLD
         }
 
-        root.addView(
-            title,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(45)
-            )
-        )
+        root.addView(title, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(45)
+        ))
 
-        addSettingsButton(
-            root,
-            "🎨 تغيير الثيمات"
-        ) {
-            showThemes()
-        }
+        addSettingsButton(root, "🎨 تغيير الثيمات") { showThemes() }
 
-        addSettingsButton(
-            root,
-            "ارتفاع المفاتيح: $keyHeight  +"
-        ) {
+        addSettingsButton(root, "ارتفاع المفاتيح: $keyHeight  +") {
             keyHeight = (keyHeight + 3).coerceAtMost(65)
             saveSettings()
             setInputView(createSettingsPanel())
         }
 
-        addSettingsButton(
-            root,
-            "ارتفاع المفاتيح: $keyHeight  -"
-        ) {
+        addSettingsButton(root, "ارتفاع المفاتيح: $keyHeight  -") {
             keyHeight = (keyHeight - 3).coerceAtLeast(40)
             saveSettings()
             setInputView(createSettingsPanel())
         }
 
-        addSettingsButton(
-            root,
-            if (soundEnabled) "🔊 الصوت: تشغيل" else "🔇 الصوت: إيقاف"
-        ) {
+        addSettingsButton(root, if (soundEnabled) "🔊 الصوت: تشغيل" else "🔇 الصوت: إيقاف") {
             soundEnabled = !soundEnabled
             saveSettings()
             setInputView(createSettingsPanel())
         }
 
-        addSettingsButton(
-            root,
-            if (vibrationEnabled) "📳 الاهتزاز: تشغيل" else "الاهتزاز: إيقاف"
-        ) {
+        addSettingsButton(root, if (vibrationEnabled) "📳 الاهتزاز: تشغيل" else "الاهتزاز: إيقاف") {
             vibrationEnabled = !vibrationEnabled
             saveSettings()
             setInputView(createSettingsPanel())
         }
 
-        addSettingsButton(
-            root,
-            "تغيير اللغة 🌐"
-        ) {
+        addSettingsButton(root, "تغيير اللغة 🌐") {
             isArabic = !isArabic
             isNumbers = false
             closePanel()
         }
 
-        addSettingsButton(
-            root,
-            "العودة إلى لوحة المفاتيح"
-        ) {
+        addSettingsButton(root, "العودة إلى لوحة المفاتيح") {
             closePanel()
         }
 
@@ -809,7 +616,6 @@ class AboudKeyboardService : InputMethodService() {
         label: String,
         action: () -> Unit
     ) {
-
         val button = makeButton(label, 14f)
 
         root.addView(
@@ -828,16 +634,10 @@ class AboudKeyboardService : InputMethodService() {
         }
     }
 
-    // ==============================
-    // الثيمات
-    // ==============================
-
     private fun showThemes() {
-
         panelMode = "themes"
         panelTitle = "اختر المظهر"
         showingPanel = true
-
         setInputView(createThemesPanel())
     }
 
@@ -846,11 +646,12 @@ class AboudKeyboardService : InputMethodService() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(10), dp(8), dp(10), dp(8))
-            setBackgroundColor(currentTheme.background)
         }
 
+        applyThemeBackground(root, currentTheme)
+
         val title = TextView(this).apply {
-            text = "ثيمات ABOUD KEY 👑"
+            text = "ثيمات كيبورد أبو خلف الشرابي 👑"
             textSize = 20f
             setTextColor(currentTheme.accent)
             gravity = Gravity.CENTER
@@ -861,13 +662,7 @@ class AboudKeyboardService : InputMethodService() {
         themes.forEachIndexed { index, theme ->
 
             val button = Button(this).apply {
-
-                text = if (index == themeIndex) {
-                    "✓  ${theme.name}"
-                } else {
-                    theme.name
-                }
-
+                text = if (index == themeIndex) "✓  ${theme.name}" else theme.name
                 textSize = 15f
                 setTextColor(theme.text)
                 typeface = Typeface.DEFAULT_BOLD
@@ -892,7 +687,6 @@ class AboudKeyboardService : InputMethodService() {
             )
 
             button.setOnClickListener {
-
                 themeIndex = index
                 saveSettings()
 
@@ -907,28 +701,15 @@ class AboudKeyboardService : InputMethodService() {
         }
 
         val back = makeButton("رجوع للإعدادات", 14f)
-
-        root.addView(
-            back,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(45)
-            )
-        )
-
-        back.setOnClickListener {
-            showSettings()
-        }
+        root.addView(back, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(45)
+        ))
+        back.setOnClickListener { showSettings() }
 
         return root
     }
 
-    // ==============================
-    // حفظ الإعدادات
-    // ==============================
-
     private fun saveSettings() {
-
         prefs.edit()
             .putInt("theme", themeIndex)
             .putInt("key_height", keyHeight)
@@ -937,14 +718,8 @@ class AboudKeyboardService : InputMethodService() {
             .apply()
     }
 
-    // ==============================
-    // الحروف البديلة
-    // ==============================
-
     private fun getAlternatives(key: String): List<String> {
-
         return when (key) {
-
             "ا" -> listOf("أ","إ","آ","ٱ")
             "ي" -> listOf("ى","ئ","ي")
             "ه" -> listOf("ة","ه")
@@ -954,69 +729,41 @@ class AboudKeyboardService : InputMethodService() {
             "ت" -> listOf("ة","ت")
             "ن" -> listOf("ں","ن")
             "ر" -> listOf("ڕ","ر")
-
             "a" -> listOf("á","à","â","ä")
             "e" -> listOf("é","è","ê","ë")
             "i" -> listOf("í","ì","î","ï")
             "o" -> listOf("ó","ò","ô","ö")
             "u" -> listOf("ú","ù","û","ü")
-
             else -> emptyList()
         }
     }
 
-    // ==============================
-    // معالجة الأزرار
-    // ==============================
-
     private fun handleKey(key: String) {
 
-        val connection: InputConnection =
-            currentInputConnection ?: return
+        val connection: InputConnection = currentInputConnection ?: return
 
         when (key) {
-
             "🌐" -> {
                 isArabic = !isArabic
                 isNumbers = false
                 isShift = false
                 refreshKeyboard()
             }
-
             "?123" -> {
                 isNumbers = !isNumbers
                 refreshKeyboard()
             }
-
-            "مسافة" -> {
-                connection.commitText(" ", 1)
-            }
-
-            "⌫" -> {
-                connection.deleteSurroundingText(1, 0)
-            }
-
-            "↵" -> {
-                connection.commitText("\n", 1)
-            }
-
+            "مسافة" -> connection.commitText(" ", 1)
+            "⌫" -> connection.deleteSurroundingText(1, 0)
+            "↵" -> connection.commitText("\n", 1)
             "⇧" -> {
                 isShift = !isShift
                 refreshKeyboard()
             }
-
             "," -> connection.commitText(",", 1)
-
             "." -> connection.commitText(".", 1)
-
             else -> {
-
-                val output = if (isShift && !isArabic) {
-                    key.uppercase()
-                } else {
-                    key
-                }
-
+                val output = if (isShift && !isArabic) key.uppercase() else key
                 connection.commitText(output, 1)
             }
         }
@@ -1026,84 +773,37 @@ class AboudKeyboardService : InputMethodService() {
         setInputView(createKeyboard())
     }
 
-    // ==============================
-    // الصوت والاهتزاز
-    // ==============================
-
     private fun tap(view: View) {
-
         if (soundEnabled) {
-            tone?.startTone(
-                ToneGenerator.TONE_PROP_BEEP,
-                30
-            )
+            tone?.startTone(ToneGenerator.TONE_PROP_BEEP, 30)
         }
 
         if (vibrationEnabled) {
-            view.performHapticFeedback(
-                HapticFeedbackConstants.KEYBOARD_TAP
-            )
+            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         }
     }
-
-    // ==============================
-    // فتح الإعدادات الرئيسية
-    // ==============================
 
     private fun openSettings() {
-
         try {
-            val intent = Intent(
-                this,
-                MainActivity::class.java
-            )
-
+            val intent = Intent(this, MainActivity::class.java)
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             startActivity(intent)
-
         } catch (e: Exception) {
-
-            Toast.makeText(
-                this,
-                "تعذر فتح الإعدادات",
-                Toast.LENGTH_SHORT
-            ).show()
+            Toast.makeText(this, "تعذر فتح الإعدادات", Toast.LENGTH_SHORT).show()
         }
     }
 
-    // ==============================
-    // أزرار الوسائط
-    // ==============================
-
     private fun mediaMessage(message: String) {
-
-        Toast.makeText(
-            this,
-            message,
-            Toast.LENGTH_LONG
-        ).show()
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
-
-    // ==============================
-    // تحويل DP
-    // ==============================
 
     private fun dp(value: Int): Int {
-
-        return (
-            value * resources.displayMetrics.density
-        ).toInt()
+        return (value * resources.displayMetrics.density).toInt()
     }
 
-    // ==============================
-    // إغلاق الخدمة
-    // ==============================
-
     override fun onDestroy() {
-
         tone?.release()
         tone = null
-
         super.onDestroy()
     }
 }
