@@ -44,10 +44,11 @@ class AboudKeyboardService : InputMethodService() {
                     setPadding(1, 1, 1, 1)
 
                     setOnClickListener {
-                        handleKey(key)
                         if (key == "🌐") {
-                            val newView = createKeyboard()
-                            setInputView(newView)
+                            isArabic = !isArabic
+                            setInputView(createKeyboard())
+                        } else {
+                            handleKey(key)
                         }
                     }
                 }
@@ -71,7 +72,7 @@ class AboudKeyboardService : InputMethodService() {
         }
 
         if (isArabic) {
-            addRow(listOf("ض","ص","ث","ق","ف","غ","ع","ه","خ","ح","ج"))
+            addRow(listOf("ذ","ض","ص","ث","ق","ف","غ","ع","ه","خ","ح","ج","د"))
             addRow(listOf("ش","س","ي","ب","ل","ا","ت","ن","م","ك","ط"))
             addRow(listOf("ئ","ء","ؤ","ر","لا","ى","ة","و","ز","ظ"))
         } else {
@@ -91,14 +92,12 @@ class AboudKeyboardService : InputMethodService() {
             currentInputConnection ?: return
 
         when (key) {
-            "🌐" -> isArabic = !isArabic
             "مسافة" -> connection.commitText(" ", 1)
             "⌫" -> connection.deleteSurroundingText(1, 0)
             "↵" -> connection.commitText("\n", 1)
-            "😀", "📎", "🎙️", "123", "," , "." -> {
-                if (key == ",") connection.commitText(",", 1)
-                if (key == ".") connection.commitText(".", 1)
-            }
+            "," -> connection.commitText(",", 1)
+            "." -> connection.commitText(".", 1)
+            "😀", "📎", "🎙️", "123" -> {}
             else -> connection.commitText(key, 1)
         }
     }
