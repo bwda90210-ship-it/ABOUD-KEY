@@ -4,10 +4,7 @@ package com.abouddevelopment.aboudkey
 import android.inputmethodservice.InputMethodService
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.BitmapFactory
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.LayerDrawable
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -16,13 +13,12 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.Toast
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.content.ClipboardManager
 import android.content.Intent
-import android.net.Uri
-import android.graphics.drawable.ColorDrawable
 import org.json.JSONArray
 
 class AboudKeyboardService : InputMethodService() {
@@ -43,10 +39,19 @@ class AboudKeyboardService : InputMethodService() {
     private var vibrationEnabled = true
 
     private var tone: ToneGenerator? = null
+    private var currentToneVolume = -1
 
     private val prefs by lazy {
         getSharedPreferences("aboud_settings", MODE_PRIVATE)
     }
+
+    private val toneOptions = listOf(
+        "classic" to "النغمة الكلاسيكية",
+        "soft" to "النغمة الناعمة",
+        "mechanical" to "النغمة الميكانيكية",
+        "digital" to "النغمة الرقمية",
+        "bell" to "نغمة الجرس"
+    )
 
     private data class KeyboardTheme(
         val name: String,
@@ -95,13 +100,6 @@ class AboudKeyboardService : InputMethodService() {
     private val currentTheme: KeyboardTheme
         get() = themes[themeIndex.coerceIn(0, themes.lastIndex)]
 
-    private val themeKeys = listOf(
-        "black_gold",
-        "royal_blue",
-        "purple",
-        "green"
-    )
-
     private val emojis = listOf(
         "😀","😃","😄","😁","😆","😅",
         "😂","🤣","😊","😇","🙂","🙃",
@@ -137,55 +135,18 @@ class AboudKeyboardService : InputMethodService() {
         soundEnabled = prefs.getBoolean("sound", true)
         vibrationEnabled = prefs.getBoolean("vibration", true)
 
-        tone = ToneGenerator(AudioManager.STREAM_SYSTEM, 65)
+        currentToneVolume = -1
     }
 
     override fun onCreateInputView(): View {
         return createKeyboard()
     }
 
-    // خلفية الثيم مع صورة المعرض وشفافيتها
-
     private fun applyThemeBackground(
         view: View,
         theme: KeyboardTheme
     ) {
-        val key = themeKeys[themeIndex.coerceIn(0, themeKeys.lastIndex)]
-        val imageUri = prefs.getString("image_$key", null)
-        val alphaPercent = prefs.getInt("alpha_$key", 100)
-            .coerceIn(0, 100)
-
-        if (imageUri == null) {
-            view.setBackgroundColor(theme.background)
-            return
-        }
-
-        try {
-            val uri = Uri.parse(imageUri)
-
-            val bitmap = contentResolver.openInputStream(uri)?.use {
-                BitmapFactory.decodeStream(it)
-            }
-
-            if (bitmap == null) {
-                view.setBackgroundColor(theme.background)
-                return
-            }
-
-            val photo = BitmapDrawable(resources, bitmap).apply {
-                alpha = (alphaPercent * 255 / 100)
-                gravity = Gravity.FILL
-            }
-
-            val background = ColorDrawable(theme.background)
-
-            view.background = LayerDrawable(
-                arrayOf(background, photo)
-            )
-
-        } catch (e: Exception) {
-            view.setBackgroundColor(theme.background)
-        }
+        view.setBackgroundColor(theme.background)
     }
 
     private fun createKeyboard(): View {
@@ -572,7 +533,9 @@ class AboudKeyboardService : InputMethodService() {
             LinearLayout.LayoutParams.MATCH_PARENT, dp(45)
         ))
 
-        addSettingsButton(root, "🎨 تغيير الثيمات") { showThemes() }
+        addSettingsButton(root, "🎨 تغيير الثيمات") {
+            showThemes()
+        }
 
         addSettingsButton(root, "ارتفاع المفاتيح: $keyHeight  +") {
             keyHeight = (keyHeight + 3).coerceAtMost(65)
@@ -589,6 +552,56 @@ class AboudKeyboardService : InputMethodService() {
         addSettingsButton(root, if (soundEnabled) "🔊 الصوت: تشغيل" else "🔇 الصوت: إيقاف") {
             soundEnabled = !soundEnabled
             saveSettings()
+            setInputView(createSettingsPanel())
+        }
+
+        val volume = prefs.getInt("sound_volume", 70).coerceIn(0, 100)
+
+        val volumeTitle = TextView(this).apply {
+            text = "مستوى صوت المفاتيح: $volume%"
+            textSize = 15f
+            setTextColor(theme.text)
+            gravity = Gravity.CENTER
+        }
+
+        root.addView(volumeTitle)
+
+        val volumeBar = SeekBar(this).apply {
+            max = 100
+            progress = volume
+
+            setOnSeekBarChangeListener(object :
+                SeekBar.OnSeekBarChangeListener {
+
+                override fun onProgressChanged(
+                    seekBar: SeekBar?,
+                    progress: Int,
+                    fromUser: Boolean
+                ) {
+                    volumeTitle.text = "مستوى صوت المفاتيح: $progress%"
+                    if (fromUser) {
+                        prefs.edit()
+                            .putInt("sound_volume", progress)
+                            .apply()
+                    }
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+
+        root.addView(
+            volumeBar,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(45)
+            )
+        )
+
+        addSettingsButton(root, "🎵 النغمة: ${selectedToneName()}") {
+            changeTone()
             setInputView(createSettingsPanel())
         }
 
@@ -609,6 +622,30 @@ class AboudKeyboardService : InputMethodService() {
         }
 
         return root
+    }
+
+    private fun selectedToneName(): String {
+        val selected = prefs.getString("sound_tone", "classic")
+        return toneOptions.firstOrNull { it.first == selected }?.second
+            ?: toneOptions[0].second
+    }
+
+    private fun changeTone() {
+        val selected = prefs.getString("sound_tone", "classic")
+        val index = toneOptions.indexOfFirst { it.first == selected }
+            .let { if (it < 0) 0 else it }
+
+        val next = (index + 1) % toneOptions.size
+
+        prefs.edit()
+            .putString("sound_tone", toneOptions[next].first)
+            .apply()
+
+        Toast.makeText(
+            this,
+            "تم اختيار ${toneOptions[next].second}",
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     private fun addSettingsButton(
@@ -773,9 +810,48 @@ class AboudKeyboardService : InputMethodService() {
         setInputView(createKeyboard())
     }
 
+    private fun selectedToneCode(): Int {
+        return when (prefs.getString("sound_tone", "classic")) {
+            "soft" -> ToneGenerator.TONE_DTMF_1
+            "mechanical" -> ToneGenerator.TONE_DTMF_5
+            "digital" -> ToneGenerator.TONE_PROP_ACK
+            "bell" -> ToneGenerator.TONE_PROP_NACK
+            else -> ToneGenerator.TONE_PROP_BEEP
+        }
+    }
+
+    private fun playKeySound() {
+
+        if (!prefs.getBoolean("sound", true)) return
+
+        val volume = prefs.getInt("sound_volume", 70)
+            .coerceIn(0, 100)
+
+        if (volume == 0) return
+
+        try {
+            if (tone == null || currentToneVolume != volume) {
+                tone?.release()
+                tone = ToneGenerator(AudioManager.STREAM_SYSTEM, volume)
+                currentToneVolume = volume
+            }
+
+            tone?.startTone(selectedToneCode(), 45)
+
+        } catch (e: Exception) {
+            tone?.release()
+            tone = null
+            currentToneVolume = -1
+        }
+    }
+
     private fun tap(view: View) {
+
+        soundEnabled = prefs.getBoolean("sound", true)
+        vibrationEnabled = prefs.getBoolean("vibration", true)
+
         if (soundEnabled) {
-            tone?.startTone(ToneGenerator.TONE_PROP_BEEP, 30)
+            playKeySound()
         }
 
         if (vibrationEnabled) {
@@ -804,6 +880,7 @@ class AboudKeyboardService : InputMethodService() {
     override fun onDestroy() {
         tone?.release()
         tone = null
+        currentToneVolume = -1
         super.onDestroy()
     }
 }
