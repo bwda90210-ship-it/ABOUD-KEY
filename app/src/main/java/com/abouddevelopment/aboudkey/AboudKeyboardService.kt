@@ -5,16 +5,16 @@ import android.inputmethodservice.InputMethodService
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.view.View
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.View
 import android.view.inputmethod.InputConnection
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.Toast
+import android.app.AlertDialog
 import android.media.AudioManager
 import android.media.ToneGenerator
-import android.app.AlertDialog
-import android.widget.Toast
 
 class AboudKeyboardService : InputMethodService() {
 
@@ -24,7 +24,7 @@ class AboudKeyboardService : InputMethodService() {
     private var vibrationEnabled = true
 
     private val gold = Color.rgb(220, 180, 65)
-    private val background = Color.rgb(12, 12, 15)
+    private val keyboardBackground = Color.rgb(12, 12, 15)
     private val keyColor = Color.rgb(34, 34, 40)
 
     private var tone: ToneGenerator? = null
@@ -42,7 +42,7 @@ class AboudKeyboardService : InputMethodService() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(5), dp(7), dp(5), dp(7))
-            setBackgroundColor(background)
+            setBackgroundColor(keyboardBackground)
         }
 
         // شريط الأدوات
@@ -60,7 +60,7 @@ class AboudKeyboardService : InputMethodService() {
 
         root.addView(toolbar)
 
-        // صف الرموز السريعة
+        // الرموز
         addRow(root, listOf("★", "♡", "✓", "→", "←", "∞", "♛"))
 
         if (isNumbers) {
@@ -101,7 +101,6 @@ class AboudKeyboardService : InputMethodService() {
         }
 
         root.addView(bottom)
-
         return root
     }
 
@@ -136,6 +135,7 @@ class AboudKeyboardService : InputMethodService() {
         root.addView(row)
     }
 
+    // إنشاء المفتاح وإصلاح تعارض background
     private fun makeButton(text: String, size: Float): Button {
         return Button(this).apply {
             this.text = text
@@ -145,7 +145,7 @@ class AboudKeyboardService : InputMethodService() {
             isAllCaps = false
             stateListAnimator = null
 
-            background = GradientDrawable().apply {
+            this.background = GradientDrawable().apply {
                 setColor(keyColor)
                 cornerRadius = dp(9).toFloat()
                 setStroke(dp(1), Color.rgb(75, 65, 43))
@@ -178,23 +178,21 @@ class AboudKeyboardService : InputMethodService() {
                 setInputView(createKeyboard())
             }
 
-            "?123", "123" -> {
+            "?123" -> {
                 isNumbers = !isNumbers
                 setInputView(createKeyboard())
             }
 
             "مسافة" -> connection.commitText(" ", 1)
-
             "⌫" -> connection.deleteSurroundingText(1, 0)
-
             "↵" -> connection.commitText("\n", 1)
-
-            "⇧" -> {
-                Toast.makeText(this, "وضع الأحرف الكبيرة", Toast.LENGTH_SHORT).show()
-            }
+            "⇧" -> Toast.makeText(
+                this,
+                "وضع الأحرف الكبيرة",
+                Toast.LENGTH_SHORT
+            ).show()
 
             "," -> connection.commitText(",", 1)
-
             "." -> connection.commitText(".", 1)
 
             else -> connection.commitText(key, 1)
