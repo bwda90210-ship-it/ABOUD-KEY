@@ -1,3 +1,4 @@
+
 package com.abouddevelopment.aboudkey
 
 import android.inputmethodservice.InputMethodService
@@ -9,6 +10,7 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import android.view.Gravity
 import android.view.View
+import android.view.MotionEvent
 import android.view.inputmethod.InputConnection
 import android.view.KeyEvent
 import android.widget.LinearLayout
@@ -18,6 +20,8 @@ import android.widget.TextView
 import android.widget.Toast
 import android.widget.EditText
 import android.app.AlertDialog
+import android.os.Handler
+import android.os.Looper
 
 class AboudKeyboardService : InputMethodService() {
 
@@ -27,13 +31,21 @@ class AboudKeyboardService : InputMethodService() {
     private var keyHeight = 48
     private var keySize = 21
     private var soundOn = true
+    private var soundStyle = 0
 
     private var tone: ToneGenerator? = null
     private var keyboardRoot: LinearLayout? = null
 
-    private val gold = Color.rgb(218, 175, 75)
-    private val dark = Color.rgb(28, 25, 22)
-    private val black = Color.rgb(13, 13, 13)
+    private val handler = Handler(Looper.getMainLooper())
+    private var deleteRunnable: Runnable? = null
+
+    private val deleteInitialDelay = 420L
+    private val deleteRepeatDelay = 55L
+
+    private val red = Color.rgb(115, 10, 25)
+    private val redLight = Color.rgb(155, 18, 38)
+    private val dark = Color.rgb(25, 16, 20)
+    private val black = Color.rgb(8, 8, 10)
     private val white = Color.WHITE
 
     private val prefs by lazy {
@@ -104,47 +116,28 @@ class AboudKeyboardService : InputMethodService() {
     )
 
     private val countries = listOf(
-        "🇸🇾 سوريا",
-        "🇧🇬 بلغاريا",
-        "🇸🇦 السعودية",
-        "🇪🇬 مصر",
-        "🇮🇶 العراق",
-        "🇯🇴 الأردن",
-        "🇱🇧 لبنان",
-        "🇵🇸 فلسطين",
-        "🇹🇷 تركيا",
-        "🇺🇸 أمريكا",
-        "🇬🇧 بريطانيا",
-        "🇫🇷 فرنسا",
-        "🇩🇪 ألمانيا",
-        "🇮🇹 إيطاليا",
-        "🇪🇸 إسبانيا",
-        "🇷🇺 روسيا",
-        "🇺🇦 أوكرانيا",
-        "🇨🇦 كندا",
-        "🇦🇺 أستراليا",
-        "🇯🇵 اليابان",
-        "🇨🇳 الصين",
-        "🇰🇷 كوريا",
-        "🇮🇳 الهند",
-        "🇧🇷 البرازيل",
-        "🇳🇱 هولندا",
-        "🇧🇪 بلجيكا",
-        "🇨🇭 سويسرا",
-        "🇸🇪 السويد",
-        "🇳🇴 النرويج",
-        "🇩🇰 الدنمارك",
-        "🇵🇱 بولندا",
-        "🇬🇷 اليونان",
-        "🇦🇪 الإمارات",
-        "🇰🇼 الكويت",
-        "🇶🇦 قطر",
-        "🇧🇭 البحرين",
-        "🇴🇲 عمان",
-        "🇲🇦 المغرب",
-        "🇩🇿 الجزائر",
-        "🇹🇳 تونس",
-        "🇾🇪 اليمن"
+        "🇸🇾 سوريا", "🇧🇬 بلغاريا", "🇸🇦 السعودية",
+        "🇪🇬 مصر", "🇮🇶 العراق", "🇯🇴 الأردن",
+        "🇱🇧 لبنان", "🇵🇸 فلسطين", "🇹🇷 تركيا",
+        "🇺🇸 أمريكا", "🇬🇧 بريطانيا", "🇫🇷 فرنسا",
+        "🇩🇪 ألمانيا", "🇮🇹 إيطاليا", "🇪🇸 إسبانيا",
+        "🇷🇺 روسيا", "🇺🇦 أوكرانيا", "🇨🇦 كندا",
+        "🇦🇺 أستراليا", "🇯🇵 اليابان", "🇨🇳 الصين",
+        "🇰🇷 كوريا", "🇮🇳 الهند", "🇧🇷 البرازيل",
+        "🇳🇱 هولندا", "🇧🇪 بلجيكا", "🇨🇭 سويسرا",
+        "🇸🇪 السويد", "🇳🇴 النرويج", "🇩🇰 الدنمارك",
+        "🇵🇱 بولندا", "🇬🇷 اليونان", "🇦🇪 الإمارات",
+        "🇰🇼 الكويت", "🇶🇦 قطر", "🇧🇭 البحرين",
+        "🇴🇲 عمان", "🇲🇦 المغرب", "🇩🇿 الجزائر",
+        "🇹🇳 تونس", "🇾🇪 اليمن"
+    )
+
+    private val soundNames = listOf(
+        "نقرة إلكترونية",
+        "نبضة ناعمة",
+        "صوت تأكيد",
+        "نغمة آركيد",
+        "نقرة معدنية"
     )
 
     private fun getCustomStickers(): MutableSet<String> {
@@ -158,6 +151,7 @@ class AboudKeyboardService : InputMethodService() {
         keyHeight = prefs.getInt("height", 48)
         keySize = prefs.getInt("size", 21)
         soundOn = prefs.getBoolean("sound", true)
+        soundStyle = prefs.getInt("sound_style", 0)
 
         try {
             tone = ToneGenerator(AudioManager.STREAM_MUSIC, 65)
@@ -175,11 +169,20 @@ class AboudKeyboardService : InputMethodService() {
     }
 
     private fun playSound() {
-        if (soundOn) {
-            try {
-                tone?.startTone(ToneGenerator.TONE_PROP_BEEP, 65)
-            } catch (_: Exception) {
+        if (!soundOn) return
+
+        try {
+            val sound = when (soundStyle) {
+                0 -> ToneGenerator.TONE_PROP_BEEP
+                1 -> ToneGenerator.TONE_PROP_PROMPT
+                2 -> ToneGenerator.TONE_PROP_ACK
+                3 -> ToneGenerator.TONE_DTMF_1
+                4 -> ToneGenerator.TONE_PROP_NACK
+                else -> ToneGenerator.TONE_PROP_BEEP
             }
+
+            tone?.startTone(sound, 55)
+        } catch (_: Exception) {
         }
     }
 
@@ -188,16 +191,45 @@ class AboudKeyboardService : InputMethodService() {
         currentInputConnection?.commitText(value, 1)
     }
 
-    private fun deleteCharacter() {
-        playSound()
+    private fun deleteCharacter(playKeySound: Boolean = true) {
+        if (playKeySound) playSound()
 
-        currentInputConnection?.sendKeyEvent(
+        val connection = currentInputConnection ?: return
+
+        connection.sendKeyEvent(
             KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL)
         )
 
-        currentInputConnection?.sendKeyEvent(
+        connection.sendKeyEvent(
             KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL)
         )
+    }
+
+    // المسح المستمر أثناء الضغط على زر الحذف
+    private fun startContinuousDelete() {
+        stopContinuousDelete()
+
+        deleteCharacter()
+
+        deleteRunnable = object : Runnable {
+            override fun run() {
+                deleteCharacter()
+                handler.postDelayed(this, deleteRepeatDelay)
+            }
+        }
+
+        handler.postDelayed(
+            deleteRunnable!!,
+            deleteInitialDelay
+        )
+    }
+
+    private fun stopContinuousDelete() {
+        deleteRunnable?.let {
+            handler.removeCallbacks(it)
+        }
+
+        deleteRunnable = null
     }
 
     private fun pasteClipboard() {
@@ -264,13 +296,20 @@ class AboudKeyboardService : InputMethodService() {
         val key = makeText(
             value,
             keySize,
-            if (special) black else white
+            if (special) white else white
         )
 
+        val keyColor = when {
+            value == "⌫" -> redLight
+            value == "↵" -> red
+            special -> red
+            else -> dark
+        }
+
         key.background = background(
-            if (special) gold else dark,
+            keyColor,
             8,
-            if (special) gold else Color.rgb(65, 58, 45)
+            if (special) redLight else Color.rgb(65, 30, 38)
         )
 
         val params = LinearLayout.LayoutParams(
@@ -280,10 +319,32 @@ class AboudKeyboardService : InputMethodService() {
         params.setMargins(dp(2), dp(3), dp(2), dp(3))
         key.layoutParams = params
 
+        if (value == "⌫") {
+            key.setOnTouchListener { _, event ->
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startContinuousDelete()
+                        true
+                    }
+
+                    MotionEvent.ACTION_UP,
+                    MotionEvent.ACTION_CANCEL,
+                    MotionEvent.ACTION_OUTSIDE -> {
+                        stopContinuousDelete()
+                        true
+                    }
+
+                    MotionEvent.ACTION_MOVE -> true
+
+                    else -> true
+                }
+            }
+
+            return key
+        }
+
         key.setOnClickListener {
             when (value) {
-                "⌫" -> deleteCharacter()
-
                 "↵" -> {
                     playSound()
                     val connection = currentInputConnection
@@ -398,8 +459,8 @@ class AboudKeyboardService : InputMethodService() {
         )
 
         items.forEach { item ->
-            val button = makeText(item.first, 19, gold)
-            button.background = background(dark, 10, gold)
+            val button = makeText(item.first, 19, redLight)
+            button.background = background(dark, 10, red)
 
             val params = LinearLayout.LayoutParams(
                 0, dp(38), 1f
@@ -429,7 +490,6 @@ class AboudKeyboardService : InputMethodService() {
             2 -> buildEmoji(root)
             3 -> buildSymbols(root)
             4 -> buildStickers(root)
-
             else -> {
                 buildLetters(root)
 
@@ -530,13 +590,13 @@ class AboudKeyboardService : InputMethodService() {
             val button = makeText(
                 category,
                 20,
-                if (emojiCategory == index) gold else white
+                if (emojiCategory == index) redLight else white
             )
 
             button.background = background(
                 if (emojiCategory == index) dark else black,
                 7,
-                gold
+                red
             )
 
             val params = LinearLayout.LayoutParams(
@@ -558,9 +618,7 @@ class AboudKeyboardService : InputMethodService() {
 
         val emojis = emojiGroups[emojiCategory]
 
-        val columns = 8
-
-        emojis.chunked(columns).forEach { group ->
+        emojis.chunked(8).forEach { group ->
             addRow(root, group)
         }
 
@@ -635,7 +693,7 @@ class AboudKeyboardService : InputMethodService() {
 
             group.forEach { sticker ->
                 val button = makeText(sticker, 23, white)
-                button.background = background(dark, 10, gold)
+                button.background = background(dark, 10, red)
 
                 val params = LinearLayout.LayoutParams(
                     0, dp(58), 1f
@@ -699,7 +757,6 @@ class AboudKeyboardService : InputMethodService() {
             .show()
     }
 
-    // المسافة في منتصف الشريط السفلي
     private fun addBottomBar(root: LinearLayout) {
 
         val row = LinearLayout(this).apply {
@@ -720,11 +777,7 @@ class AboudKeyboardService : InputMethodService() {
             val weight = if (value == "مسافة") 2f else 1f
 
             row.addView(
-                makeKey(
-                    value,
-                    weight,
-                    true
-                )
+                makeKey(value, weight, true)
             )
         }
 
@@ -745,7 +798,7 @@ class AboudKeyboardService : InputMethodService() {
         )
 
         popup.isOutsideTouchable = true
-        popup.setBackgroundDrawable(background(dark, 12, gold))
+        popup.setBackgroundDrawable(background(dark, 12, red))
         popup.elevation = dp(8).toFloat()
         popup.showAsDropDown(anchor)
 
@@ -764,7 +817,7 @@ class AboudKeyboardService : InputMethodService() {
         val popup = showPopup(anchor, layout, 250)
 
         options.forEach { value ->
-            val button = makeText(value, 23, gold)
+            val button = makeText(value, 23, redLight)
 
             val params = LinearLayout.LayoutParams(
                 dp(48), dp(55)
@@ -772,7 +825,7 @@ class AboudKeyboardService : InputMethodService() {
 
             params.setMargins(dp(3), dp(3), dp(3), dp(3))
             button.layoutParams = params
-            button.background = background(dark, 8, gold)
+            button.background = background(dark, 8, red)
 
             button.setOnClickListener {
                 commit(value)
@@ -795,8 +848,8 @@ class AboudKeyboardService : InputMethodService() {
         }
 
         items.forEach { item ->
-            val button = makeText(item.first, 17, gold)
-            button.background = background(dark, 8)
+            val button = makeText(item.first, 17, white)
+            button.background = background(dark, 8, red)
 
             val params = LinearLayout.LayoutParams(
                 -1, dp(45)
@@ -822,7 +875,6 @@ class AboudKeyboardService : InputMethodService() {
 
             country to {
                 val flag = country.substringBefore(" ")
-
                 commit(flag)
             }
         }
@@ -831,8 +883,10 @@ class AboudKeyboardService : InputMethodService() {
     }
 
     private fun showSettings(anchor: View) {
-        val items = listOf(
 
+        val items = mutableListOf<Pair<String, () -> Unit>>()
+
+        items.add(
             (if (soundOn) "🔊 الصوت: يعمل" else "🔇 الصوت: متوقف") to {
                 soundOn = !soundOn
                 prefs.edit().putBoolean("sound", soundOn).apply()
@@ -842,26 +896,52 @@ class AboudKeyboardService : InputMethodService() {
                     if (soundOn) "تم تشغيل الصوت" else "تم إيقاف الصوت",
                     Toast.LENGTH_SHORT
                 ).show()
-            },
+            }
+        )
 
+        items.add(
+            "🎵 الصوت الحالي: ${soundNames[soundStyle]}" to {
+                soundStyle = (soundStyle + 1) % soundNames.size
+
+                prefs.edit()
+                    .putInt("sound_style", soundStyle)
+                    .apply()
+
+                playSound()
+
+                Toast.makeText(
+                    this,
+                    "الصوت: ${soundNames[soundStyle]}",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        )
+
+        items.add(
             "زيادة ارتفاع الأزرار" to {
                 keyHeight = (keyHeight + 4).coerceAtMost(65)
                 prefs.edit().putInt("height", keyHeight).apply()
                 refreshKeyboard()
-            },
+            }
+        )
 
+        items.add(
             "تقليل ارتفاع الأزرار" to {
                 keyHeight = (keyHeight - 4).coerceAtLeast(38)
                 prefs.edit().putInt("height", keyHeight).apply()
                 refreshKeyboard()
-            },
+            }
+        )
 
+        items.add(
             "تكبير الحروف" to {
                 keySize = (keySize + 1).coerceAtMost(28)
                 prefs.edit().putInt("size", keySize).apply()
                 refreshKeyboard()
-            },
+            }
+        )
 
+        items.add(
             "تصغير الحروف" to {
                 keySize = (keySize - 1).coerceAtLeast(14)
                 prefs.edit().putInt("size", keySize).apply()
@@ -873,10 +953,18 @@ class AboudKeyboardService : InputMethodService() {
     }
 
     private fun refreshKeyboard() {
+        stopContinuousDelete()
         setInputView(buildKeyboard())
     }
 
+    override fun onFinishInputView(finishingInput: Boolean) {
+        stopContinuousDelete()
+        super.onFinishInputView(finishingInput)
+    }
+
     override fun onDestroy() {
+        stopContinuousDelete()
+
         try {
             tone?.release()
         } catch (_: Exception) {
